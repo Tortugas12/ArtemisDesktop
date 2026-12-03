@@ -12,6 +12,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.lifecycle.lifecycleScope
+import androidx.preference.PreferenceManager
+import com.limelight.LimeLog
+import com.limelight.R
 import dev.tortugas.artemis.desktop.bridge.ComputerServiceBridge
 import dev.tortugas.artemis.desktop.bridge.DesktopPrefsRepository
 import dev.tortugas.artemis.desktop.bridge.HardwareDeviceMonitor
@@ -35,6 +38,7 @@ class DesktopMainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PreferenceManager.setDefaultValues(this, R.xml.preferences, false)
         prefsRepo = DesktopPrefsRepository.getInstance(this)
         deviceMonitor = HardwareDeviceMonitor(this)
         computerBridge = ComputerServiceBridge(this, lifecycleScope)
@@ -182,7 +186,14 @@ class DesktopMainActivity : ComponentActivity() {
             showSettingsModal = true; return true
         }
         if (event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_F) {
-            searchFocusRequester.requestFocus(); return true
+            if (!showSettingsModal && !showAddHostModal && pairingHost == null) {
+                try {
+                    searchFocusRequester.requestFocus()
+                } catch (ex: IllegalStateException) {
+                    LimeLog.warning("Search focus requester not attached yet: ${ex.message}")
+                }
+            }
+            return true
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_START) {
             showSettingsModal = !showSettingsModal; return true

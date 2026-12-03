@@ -52,3 +52,5 @@ AGENTS.md
 *.keystore
 keystore.properties
 .env*
+*_crash_fix.md
+*_modifications_rev_*.md

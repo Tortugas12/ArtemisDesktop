@@ -56,3 +56,7 @@
 -keepclasseswithmembers class dev.tortugas.artemis.desktop.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keepclassmembers enum dev.tortugas.artemis.desktop.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}

@@ -1,5 +1,8 @@
 package dev.tortugas.artemis.desktop.domain
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 enum class InputMode {
     DESKTOP_ABSOLUTE,
     GAMING_CAPTURED
@@ -13,12 +16,14 @@ enum class ActiveInputSource {
     TOUCH
 }
 
+@Serializable
 enum class WindowMode {
     WINDOWED,
     BORDERLESS_FULLSCREEN,
     EXCLUSIVE_FULLSCREEN
 }
 
+@Serializable
 enum class DisplayPreset(
     val label: String,
     val width: Int?,

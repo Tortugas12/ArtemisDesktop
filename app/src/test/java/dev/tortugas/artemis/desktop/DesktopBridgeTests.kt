@@ -1,6 +1,18 @@
 package dev.tortugas.artemis.desktop
 
 import android.content.Context
+import com.limelight.computers.ComputerManagerListener
+import com.limelight.computers.ComputerManagerService
+import dev.tortugas.artemis.desktop.bridge.ComputerServiceBridge
+import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
+import dev.tortugas.artemis.desktop.domain.DesktopResult
+import dev.tortugas.artemis.desktop.domain.InputMode
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.mockito.ArgumentMatchers
+import org.mockito.Mockito
 import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import dev.tortugas.artemis.desktop.bridge.ApolloClipboardBridge
@@ -63,5 +75,72 @@ class DesktopBridgeTests {
         assertFalse(legacy.getBoolean("checkbox_full_screen", true))
         assertFalse(legacy.getBoolean("checkbox_show_onscreen_controls", true))
         assertFalse(legacy.getBoolean("checkbox_enable_floating_button", true))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `computerServiceBridge waits for binder readiness before starting polling`() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var prewarmed = false
+        val mockBinder = Mockito.mock(ComputerManagerService.ComputerManagerBinder::class.java)
+        val bridge = ComputerServiceBridge(
+            context = context,
+            scope = this,
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+            prewarmCrypto = { prewarmed = true }
+        )
+
+        bridge.bindAndStart()
+        bridge.onServiceBinderConnected(mockBinder)
+        advanceUntilIdle()
+
+        val inOrder = Mockito.inOrder(mockBinder)
+        inOrder.verify(mockBinder).waitForReady()
+        inOrder.verify(mockBinder).startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
+        assertTrue(prewarmed)
+        assertTrue(bridge.state.value.isScanning)
+        bridge.stopAndUnbind()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `computerServiceBridge stopAndUnbind cancels pending waitForReady without calling startPolling`() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val mockBinder = Mockito.mock(ComputerManagerService.ComputerManagerBinder::class.java)
+        val bridge = ComputerServiceBridge(
+            context = context,
+            scope = this,
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+            prewarmCrypto = { }
+        )
+
+        bridge.bindAndStart()
+        bridge.onServiceBinderConnected(mockBinder)
+        bridge.stopAndUnbind()
+        advanceUntilIdle()
+
+        Mockito.verify(mockBinder, Mockito.never())
+            .startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
+        assertFalse(bridge.state.value.isScanning)
+    }
+
+    @Test
+    fun `desktop preferences codec round-trips all serializable enums cleanly`() {
+        val original = DesktopPreferences(
+            windowMode = WindowMode.EXCLUSIVE_FULLSCREEN,
+            displayPreset = DisplayPreset.UHD_4K,
+            defaultDesktopAppMode = InputMode.DESKTOP_ABSOLUTE,
+            defaultGameMode = InputMode.GAMING_CAPTURED,
+            videoCodec = VideoCodecPref.HEVC,
+            audioConfig = AudioChannelConfig.SURROUND_71
+        )
+        val encoded = DesktopPreferencesCodec.encode(original)
+        val decoded = DesktopPreferencesCodec.decode(encoded)
+        assertTrue(decoded is DesktopResult.Success)
+        assertEquals(original, (decoded as DesktopResult.Success).value)
     }
 }

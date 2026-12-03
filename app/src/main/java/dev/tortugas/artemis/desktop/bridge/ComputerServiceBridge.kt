@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import com.limelight.LimeLog
+import com.limelight.binding.crypto.AndroidCryptoProvider
 import com.limelight.computers.ComputerManagerListener
 import com.limelight.computers.ComputerManagerService
 import com.limelight.nvstream.http.ComputerDetails
@@ -20,12 +22,16 @@ import dev.tortugas.artemis.desktop.domain.DesktopResult
 import dev.tortugas.artemis.desktop.domain.HostSummary
 import dev.tortugas.artemis.desktop.domain.LaunchModeHint
 import dev.tortugas.artemis.desktop.domain.WindowMode
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.StringReader
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -39,10 +45,19 @@ data class DesktopLibraryState(
     val lastSessionAppId: Int? = null
 )
 
-class ComputerServiceBridge(private val context: Context, private val scope: CoroutineScope) {
+class ComputerServiceBridge(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    private val prewarmCrypto: (Context) -> Unit = { ctx ->
+        AndroidCryptoProvider(ctx.applicationContext).getClientCertificate()
+    }
+) {
     private val rawDetails = linkedMapOf<String, ComputerDetails>()
     private val isConnecting = AtomicBoolean(false)
     private var binder: ComputerManagerService.ComputerManagerBinder? = null
+    private var readyJob: Job? = null
     private var bound = false
     private var polling = false
 
@@ -50,30 +65,68 @@ class ComputerServiceBridge(private val context: Context, private val scope: Cor
     val state: StateFlow<DesktopLibraryState> = _state.asStateFlow()
 
     private val listener = ComputerManagerListener { details ->
-        scope.launch(Dispatchers.Main) { upsertComputerDetails(details) }
+        scope.launch(mainDispatcher) { upsertComputerDetails(details) }
     }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            binder = service as? ComputerManagerService.ComputerManagerBinder ?: return
-            startPolling()
+            val cmBinder = service as? ComputerManagerService.ComputerManagerBinder ?: return
+            onServiceBinderConnected(cmBinder)
         }
+
         override fun onServiceDisconnected(name: ComponentName?) {
-            binder = null; polling = false
+            readyJob?.cancel()
+            readyJob = null
+            binder = null
+            polling = false
+            _state.value = _state.value.copy(isScanning = false)
+        }
+    }
+
+    internal fun onServiceBinderConnected(cmBinder: ComputerManagerService.ComputerManagerBinder) {
+        readyJob?.cancel()
+        readyJob = scope.launch(ioDispatcher) {
+            cmBinder.waitForReady()
+            try {
+                prewarmCrypto(context)
+            } catch (ex: Exception) {
+                LimeLog.warning("Client certificate pre-warm failed: ${ex.message}")
+            }
+            withContext(mainDispatcher) {
+                if (!bound || !isActive) return@withContext
+                binder = cmBinder
+                startPolling()
+            }
         }
     }
 
     fun bindAndStart() {
         isConnecting.set(false)
         if (!bound) {
-            context.bindService(Intent(context, ComputerManagerService::class.java), serviceConnection, Context.BIND_AUTO_CREATE)
             bound = true
-        } else startPolling()
+            context.bindService(
+                Intent(context, ComputerManagerService::class.java),
+                serviceConnection,
+                Context.BIND_AUTO_CREATE
+            )
+        } else if (binder != null) {
+            startPolling()
+        }
     }
 
     fun stopAndUnbind() {
+        readyJob?.cancel()
+        readyJob = null
         stopPolling()
-        if (bound) { context.unbindService(serviceConnection); bound = false }
+        if (bound) {
+            try {
+                context.unbindService(serviceConnection)
+            } catch (ex: IllegalArgumentException) {
+                LimeLog.warning("ComputerServiceBridge unbind ignored: ${ex.message}")
+            }
+            bound = false
+            binder = null
+        }
     }
 
     fun resetConnectGuard() = isConnecting.set(false)

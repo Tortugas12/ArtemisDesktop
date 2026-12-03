@@ -98,7 +98,7 @@ class HardwareDeviceMonitor(context: Context) {
         val detected = when {
             InputDeviceClassifier.isGamepadSource(sources) -> ActiveInputSource.GAMEPAD
             event is MotionEvent && InputDeviceClassifier.isTouchpadSource(sources) -> ActiveInputSource.TRACKPAD
-            event is MotionEvent && (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
+            event is MotionEvent && (event.pointerCount > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
                 (sources and InputDevice.SOURCE_TOUCHSCREEN) != InputDevice.SOURCE_TOUCHSCREEN) -> ActiveInputSource.TRACKPAD
             event is MotionEvent && InputDeviceClassifier.isMouseSource(sources) -> {
                 if (device != null && InputDeviceClassifier.isTouchpadSource(device.sources) && !isExternal) {

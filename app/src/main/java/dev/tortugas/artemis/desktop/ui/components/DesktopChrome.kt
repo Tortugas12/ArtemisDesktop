@@ -64,13 +64,26 @@ fun Modifier.onSecondaryClick(onRightClick: () -> Unit): Modifier = pointerInput
 fun AmbientHeroBackdrop(modifier: Modifier = Modifier) {
     Box(modifier = modifier.background(NocturneColors.CanvasInk)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            if (size.minDimension <= 0f || size.maxDimension <= 0f) return@Canvas
+            val amberRadius = (size.maxDimension * 0.45f).coerceAtLeast(1f)
+            val cyanRadius = (size.maxDimension * 0.48f).coerceAtLeast(1f)
             drawCircle(
-                brush = Brush.radialGradient(listOf(NocturneColors.AmbientGlowAmber, Color.Transparent), Offset(size.width * 0.14f, size.height * 0.12f), size.maxDimension * 0.45f),
-                center = Offset(size.width * 0.14f, size.height * 0.12f), radius = size.maxDimension * 0.45f
+                brush = Brush.radialGradient(
+                    listOf(NocturneColors.AmbientGlowAmber, Color.Transparent),
+                    Offset(size.width * 0.14f, size.height * 0.12f),
+                    amberRadius
+                ),
+                center = Offset(size.width * 0.14f, size.height * 0.12f),
+                radius = amberRadius
             )
             drawCircle(
-                brush = Brush.radialGradient(listOf(NocturneColors.AmbientGlowCyan, Color.Transparent), Offset(size.width * 0.88f, size.height * 0.2f), size.maxDimension * 0.48f),
-                center = Offset(size.width * 0.88f, size.height * 0.2f), radius = size.maxDimension * 0.48f
+                brush = Brush.radialGradient(
+                    listOf(NocturneColors.AmbientGlowCyan, Color.Transparent),
+                    Offset(size.width * 0.88f, size.height * 0.2f),
+                    cyanRadius
+                ),
+                center = Offset(size.width * 0.88f, size.height * 0.2f),
+                radius = cyanRadius
             )
         }
     }

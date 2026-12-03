@@ -94,7 +94,7 @@ class DesktopInputController(
 
     fun handleTouch(view: View, event: MotionEvent): Boolean {
         hardwareMonitor.reportInputEvent(event)
-        return if (event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE || InputDeviceClassifier.isTouchpadSource(event.source)) {
+        return if ((event.pointerCount > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) || InputDeviceClassifier.isTouchpadSource(event.source)) {
             handleGenericMotion(event, DesktopPrefsRepository.getInstance(game).current)
         } else false
     }
