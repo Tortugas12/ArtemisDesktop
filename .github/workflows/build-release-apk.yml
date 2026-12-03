@@ -2,7 +2,7 @@ name: Build Artemis Desktop APK (arm64-v8a)
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/*']
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -42,22 +42,27 @@ jobs:
         run: ./gradlew :app:assembleNonRoot_gameDebug --no-daemon
 
       - name: Build Signed Release APK (when secrets configured)
-        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-          ./gradlew :app:assembleNonRoot_gameRelease --no-daemon             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks"             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD"             -Pandroid.injected.signing.key.alias="$KEY_ALIAS"             -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
-          rm -f "$RUNNER_TEMP/release.jks"
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            ./gradlew :app:assembleNonRoot_gameRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+            rm -f "$RUNNER_TEMP/release.jks"
+          else
+            echo "Release signing secrets not configured; skipping release APK."
+          fi
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: artemis-desktop-arm64-apks
-          path: |
-            app/build/outputs/apk/nonRoot_game/debug/*.apk
-            app/build/outputs/apk/nonRoot_game/release/*.apk
+          name: artemis-desktop-arm64-apks-${{ github.run_number }}
+          path: app/build/outputs/apk/**/*.apk
           if-no-files-found: warn
