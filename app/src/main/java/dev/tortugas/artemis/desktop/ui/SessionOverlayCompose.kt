@@ -94,7 +94,7 @@ fun SessionOverlayRoot(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Window resized to ${w}x${h}", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextPrimary)
-                    IslandButton("Fit Virtual Display (${w}x${h})", null, NocturneColors.AccentDesktop) {
+                    IslandButton("Save ${w}x${h} for Next Launch", null, NocturneColors.AccentDesktop) {
                         callbacks.onAcceptResizeToWindow(w, h)
                     }
                     IslandButton("Dismiss", DesktopIcons.Close, NocturneColors.TextSecondary, callbacks::onDismissResizePrompt)

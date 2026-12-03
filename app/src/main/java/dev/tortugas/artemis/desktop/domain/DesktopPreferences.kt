@@ -84,6 +84,21 @@ data class DesktopPreferences(
         }
     }
 
+    fun cycleAppModeOverride(app: AppEntry): DesktopPreferences {
+        val overrideKey = "${app.hostUuid}:${app.appId}"
+        val next = when (appModeOverrides[overrideKey] ?: AppModeOverride.AUTO) {
+            AppModeOverride.AUTO -> AppModeOverride.DESKTOP
+            AppModeOverride.DESKTOP -> AppModeOverride.GAMING
+            AppModeOverride.GAMING -> AppModeOverride.AUTO
+        }
+        val updated = if (next == AppModeOverride.AUTO) {
+            appModeOverrides - overrideKey
+        } else {
+            appModeOverrides + (overrideKey to next)
+        }
+        return copy(appModeOverrides = updated)
+    }
+
     fun sanitized(): DesktopPreferences = copy(
         trackpadSensitivity = trackpadSensitivity.coerceIn(0.25f, 3.0f),
         bitrateMbps = bitrateMbps.coerceIn(10, 300),

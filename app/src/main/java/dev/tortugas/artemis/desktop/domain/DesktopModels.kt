@@ -67,7 +67,8 @@ data class AppEntry(
     val isRunning: Boolean = false,
     val isHdrSupported: Boolean = false,
     val isDesktopApp: Boolean = isLikelyDesktopApp(name),
-    val boxArtPath: String? = null
+    val boxArtPath: String? = null,
+    val appUuid: String? = null
 ) {
     companion object {
         private val DESKTOP_KEYWORDS = listOf(

@@ -49,7 +49,9 @@ fun LibraryScreen(
     onSelectHost: (HostSummary) -> Unit, onRefreshHost: (HostSummary) -> Unit, onPairHost: (HostSummary) -> Unit,
     onWakeHost: (HostSummary) -> Unit, onOpenAddHost: () -> Unit, onOpenSettings: () -> Unit,
     onLaunchApp: (AppEntry, LaunchModeHint, WindowMode?) -> Unit, onQuitRunningApp: (HostSummary) -> Unit,
-    onSetAppOverride: (AppEntry, AppModeOverride) -> Unit, onDismissError: () -> Unit
+    onSetAppOverride: (AppEntry, AppModeOverride) -> Unit,
+    onCycleAppMode: (AppEntry) -> Unit = {},
+    onDismissError: () -> Unit
 ) {
     val selectedHost = libraryState.hosts.firstOrNull { it.uuid == libraryState.selectedHostUuid }
     val allApps = selectedHost?.let { libraryState.appsByHost[it.uuid] }.orEmpty()
@@ -95,7 +97,8 @@ fun LibraryScreen(
                                         onLaunchDefault = { onLaunchApp(app, LaunchModeHint.AUTO, null) },
                                         onLaunchDesktop = { onLaunchApp(app, LaunchModeHint.DESKTOP, null) },
                                         onLaunchWindowed = { onLaunchApp(app, LaunchModeHint.AUTO, WindowMode.WINDOWED) },
-                                        onOpenContextMenu = { contextMenuApp = app }
+                                        onOpenContextMenu = { contextMenuApp = app },
+                                        onCycleMode = { onCycleAppMode(app) }
                                     )
                                     DropdownMenu(expanded = contextMenuApp == app, onDismissRequest = { contextMenuApp = null }) {
                                         DropdownMenuItem(text = { Text("Launch (Auto Mode)") }, onClick = { contextMenuApp = null; onLaunchApp(app, LaunchModeHint.AUTO, null) })

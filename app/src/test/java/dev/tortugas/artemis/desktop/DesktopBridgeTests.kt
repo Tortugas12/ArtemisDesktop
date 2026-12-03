@@ -3,6 +3,7 @@ package dev.tortugas.artemis.desktop
 import android.content.Context
 import com.limelight.computers.ComputerManagerListener
 import com.limelight.computers.ComputerManagerService
+import com.limelight.nvstream.http.ComputerDetails
 import dev.tortugas.artemis.desktop.bridge.ComputerServiceBridge
 import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
 import dev.tortugas.artemis.desktop.domain.DesktopResult
@@ -10,6 +11,7 @@ import dev.tortugas.artemis.desktop.domain.InputMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito
@@ -142,5 +144,69 @@ class DesktopBridgeTests {
         val decoded = DesktopPreferencesCodec.decode(encoded)
         assertTrue(decoded is DesktopResult.Success)
         assertEquals(original, (decoded as DesktopResult.Success).value)
+    }
+
+    @Test
+    fun `saveWindowResolutionForNextLaunch clamps odd dimensions to even and enforces minimum 640x360`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val legacy = PreferenceManager.getDefaultSharedPreferences(context)
+
+        val clamped = DesktopPrefsRepository.saveWindowResolutionForNextLaunch(context, 1921, 1081)
+        assertEquals(1920 to 1080, clamped)
+        assertEquals("1920x1080", legacy.getString("list_resolution", null))
+
+        val minimum = DesktopPrefsRepository.saveWindowResolutionForNextLaunch(context, 320, 200)
+        assertEquals(640 to 360, minimum)
+        assertEquals("640x360", legacy.getString("list_resolution", null))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `computerServiceBridge cancelPairing no-ops when idle and restarts polling when active`() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val mockBinder = Mockito.mock(ComputerManagerService.ComputerManagerBinder::class.java)
+        val details = ComputerDetails().apply {
+            uuid = "host-1"
+            name = "Vibepollo PC"
+            activeAddress = ComputerDetails.AddressTuple("192.168.1.50", 47989)
+        }
+        Mockito.`when`(mockBinder.getComputer("host-1")).thenReturn(details)
+
+        val bridge = ComputerServiceBridge(
+            context = context,
+            scope = this,
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+            prewarmCrypto = { }
+        )
+
+        // Safe no-op when idle and unbound
+        bridge.cancelPairing()
+        assertFalse(bridge.state.value.isScanning)
+
+        bridge.bindAndStart()
+        bridge.onServiceBinderConnected(mockBinder)
+        advanceUntilIdle()
+        Mockito.verify(mockBinder, Mockito.times(1)).startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
+
+        // Safe no-op when bound & polling but no pairing job is active
+        bridge.cancelPairing()
+        Mockito.verify(mockBinder, Mockito.times(1)).startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
+
+        var callbackInvoked = false
+        bridge.pairHost("host-1", "1234", null) { callbackInvoked = true }
+        runCurrent()
+
+        Mockito.verify(mockBinder, Mockito.times(1)).stopPolling()
+        assertFalse(bridge.state.value.isScanning)
+
+        bridge.cancelPairing()
+        advanceUntilIdle()
+
+        Mockito.verify(mockBinder, Mockito.times(2)).startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
+        assertTrue(bridge.state.value.isScanning)
+        assertFalse(callbackInvoked)
+        bridge.stopAndUnbind()
     }
 }

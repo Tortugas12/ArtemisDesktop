@@ -83,9 +83,13 @@ class DesktopLaunchTrampolineActivity : Activity() {
                     failAndFinish("Host '${req.hostIdentifier}' is not paired in Artemis Desktop.")
                     return@launch
                 }
+                if (targetHost.activeAddress == null) {
+                    cmBinder.addComputerBlocking(targetHost)
+                }
                 if (targetHost.state == ComputerDetails.State.OFFLINE && prefs.autoWakeOnDeepLink) {
                     WakeOnLanSender.sendWolPacket(targetHost)
                     delay(1500)
+                    cmBinder.addComputerBlocking(targetHost)
                 }
                 val refreshed = cmBinder.getComputer(targetHost.uuid) ?: targetHost
                 if (refreshed.pairState != PairingManager.PairState.PAIRED || refreshed.activeAddress == null) {
@@ -98,7 +102,8 @@ class DesktopLaunchTrampolineActivity : Activity() {
                     appId = nvApp.appId,
                     name = nvApp.appName,
                     hostUuid = refreshed.uuid,
-                    isHdrSupported = nvApp.isHdrSupported
+                    isHdrSupported = nvApp.isHdrSupported,
+                    appUuid = nvApp.appUUID?.takeIf { it.isNotBlank() }
                 )
                 val resolvedMode = prefs.resolveInputMode(entry, req.modeHint)
                 val resolvedWindow = req.windowMode ?: prefs.windowMode

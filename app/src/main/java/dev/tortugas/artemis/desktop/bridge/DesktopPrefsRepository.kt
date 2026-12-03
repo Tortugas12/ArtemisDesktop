@@ -142,6 +142,15 @@ class DesktopPrefsRepository(private val appContext: Context) {
             }
         }
 
+        fun saveWindowResolutionForNextLaunch(context: Context, width: Int, height: Int): Pair<Int, Int> {
+            val evenW = (width and 1.inv()).coerceAtLeast(640)
+            val evenH = (height and 1.inv()).coerceAtLeast(360)
+            PreferenceManager.getDefaultSharedPreferences(context).edit {
+                putString("list_resolution", "${evenW}x${evenH}")
+            }
+            return evenW to evenH
+        }
+
         private fun resolveTargetRefreshRate(context: Context, preferredHz: Int): Int {
             if (preferredHz > 0) return preferredHz
             val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager

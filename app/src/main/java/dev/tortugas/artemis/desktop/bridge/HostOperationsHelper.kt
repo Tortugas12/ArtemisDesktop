@@ -16,8 +16,11 @@ import dev.tortugas.artemis.desktop.domain.HostConnectionState
 import dev.tortugas.artemis.desktop.domain.HostSummary
 import dev.tortugas.artemis.desktop.domain.ServerCommandEntry
 import dev.tortugas.artemis.desktop.domain.classifyHostHttpError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import java.security.cert.X509Certificate
 
 internal object HostOperationsHelper {
     suspend fun addManualHost(binder: ComputerManagerService.ComputerManagerBinder, address: String): DesktopResult<ComputerDetails> =
@@ -37,7 +40,16 @@ internal object HostOperationsHelper {
         withContext(Dispatchers.IO) {
             try {
                 val http = NvHTTP(ServerHelper.getCurrentAddressFromComputer(details), details.httpsPort, binder.uniqueId, details.serverCert, PlatformBinding.getCryptoProvider(context))
-                DesktopResult.Success(http.appList.map { nv -> AppEntry(nv.appId, nv.appName, details.uuid, details.runningGameId == nv.appId, nv.isHdrSupported) })
+                DesktopResult.Success(http.appList.map { nv ->
+                    AppEntry(
+                        appId = nv.appId,
+                        name = nv.appName,
+                        hostUuid = details.uuid,
+                        isRunning = details.runningGameId == nv.appId,
+                        isHdrSupported = nv.isHdrSupported,
+                        appUuid = nv.appUUID?.takeIf { it.isNotBlank() }
+                    )
+                })
             } catch (httpEx: HostHttpResponseException) {
                 DesktopResult.Failure(classifyHostHttpError(httpEx.errorCode, httpEx.message))
             } catch (ex: Exception) {
@@ -45,25 +57,42 @@ internal object HostOperationsHelper {
             }
         }
 
-    suspend fun pairHost(context: Context, binder: ComputerManagerService.ComputerManagerBinder, details: ComputerDetails, pin: String, passphrase: String?): DesktopResult<Unit> =
-        withContext(Dispatchers.IO) {
-            try {
-                val http = NvHTTP(ServerHelper.getCurrentAddressFromComputer(details), details.httpsPort, binder.uniqueId, details.serverCert, PlatformBinding.getCryptoProvider(context))
-                val pm = http.pairingManager
-                when (pm.pair(http.getServerInfo(true), pin, passphrase)) {
-                    PairingManager.PairState.PAIRED -> {
-                        binder.getComputer(details.uuid)?.serverCert = pm.pairedCert
-                        binder.invalidateStateForComputer(details.uuid)
-                        DesktopResult.Success(Unit)
-                    }
-                    PairingManager.PairState.PIN_WRONG -> DesktopResult.Failure(DesktopError.UserActionable("Incorrect PIN or OTP."))
-                    PairingManager.PairState.ALREADY_IN_PROGRESS -> DesktopResult.Failure(DesktopError.Retryable("Pairing is already in progress on the host."))
-                    else -> DesktopResult.Failure(DesktopError.Retryable("Pairing failed. Check PIN/OTP and host status."))
-                }
-            } catch (ex: Exception) {
-                DesktopResult.Failure(DesktopError.Retryable("Pairing error: ${ex.message}", ex))
+    suspend fun pairHost(
+        context: Context,
+        binder: ComputerManagerService.ComputerManagerBinder,
+        details: ComputerDetails,
+        pin: String,
+        passphrase: String?
+    ): DesktopResult<X509Certificate?> = runInterruptible(Dispatchers.IO) {
+        try {
+            val http = NvHTTP(
+                ServerHelper.getCurrentAddressFromComputer(details),
+                details.httpsPort,
+                binder.uniqueId,
+                details.serverCert,
+                PlatformBinding.getCryptoProvider(context)
+            )
+            if (http.pairState == PairingManager.PairState.PAIRED) {
+                return@runInterruptible DesktopResult.Success(details.serverCert)
             }
+            val pm = http.pairingManager
+            when (pm.pair(http.getServerInfo(true), pin, passphrase)) {
+                PairingManager.PairState.PAIRED -> {
+                    val cert = pm.pairedCert
+                    binder.getComputer(details.uuid)?.serverCert = cert
+                    binder.invalidateStateForComputer(details.uuid)
+                    DesktopResult.Success(cert)
+                }
+                PairingManager.PairState.PIN_WRONG -> DesktopResult.Failure(DesktopError.UserActionable("Incorrect PIN or OTP. Generate a new PIN and try again."))
+                PairingManager.PairState.ALREADY_IN_PROGRESS -> DesktopResult.Failure(DesktopError.Retryable("Another pairing session is already in progress on the host."))
+                else -> DesktopResult.Failure(DesktopError.Retryable("Pairing failed. Confirm the host is not in-game and retry."))
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (ex: Exception) {
+            DesktopResult.Failure(DesktopError.Retryable("Pairing error: ${ex.message ?: "connection interrupted"}", ex))
         }
+    }
 
     suspend fun wakeHost(details: ComputerDetails): DesktopResult<Unit> = withContext(Dispatchers.IO) {
         try {

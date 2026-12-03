@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +51,9 @@ class DesktopMainActivity : ComponentActivity() {
             var searchQuery by remember { mutableStateOf("") }
 
             ArtemisDesktopTheme {
+                BackHandler(enabled = showSettingsModal || showAddHostModal || pairingHost != null) {
+                    closeTopModal()
+                }
                 LibraryScreen(
                     libraryState = libraryState,
                     devicesState = devicesState,
@@ -73,6 +77,7 @@ class DesktopMainActivity : ComponentActivity() {
                             current.copy(appModeOverrides = current.appModeOverrides + (key to override))
                         }
                     },
+                    onCycleAppMode = { app -> prefsRepo.update { it.cycleAppModeOverride(app) } },
                     onDismissError = { computerBridge.clearError() }
                 )
 
@@ -109,7 +114,8 @@ class DesktopMainActivity : ComponentActivity() {
                                 }
                             }
                         },
-                        onDismiss = { if (!modalBusy) pairingHost = null }
+                        onCancelPairing = { computerBridge.cancelPairing(); modalBusy = false },
+                        onDismiss = { computerBridge.cancelPairing(); modalBusy = false; modalError = null; pairingHost = null }
                     )
                 }
 
@@ -218,7 +224,7 @@ class DesktopMainActivity : ComponentActivity() {
     private fun closeTopModal(): Boolean = when {
         showSettingsModal -> { showSettingsModal = false; true }
         showAddHostModal && !modalBusy -> { showAddHostModal = false; true }
-        pairingHost != null && !modalBusy -> { pairingHost = null; true }
+        pairingHost != null -> { computerBridge.cancelPairing(); modalBusy = false; modalError = null; pairingHost = null; true }
         else -> false
     }
 }

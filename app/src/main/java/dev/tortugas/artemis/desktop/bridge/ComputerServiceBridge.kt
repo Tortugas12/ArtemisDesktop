@@ -58,6 +58,7 @@ class ComputerServiceBridge(
     private val isConnecting = AtomicBoolean(false)
     private var binder: ComputerManagerService.ComputerManagerBinder? = null
     private var readyJob: Job? = null
+    private var pairJob: Job? = null
     private var bound = false
     private var polling = false
 
@@ -115,6 +116,8 @@ class ComputerServiceBridge(
     }
 
     fun stopAndUnbind() {
+        pairJob?.cancel()
+        pairJob = null
         readyJob?.cancel()
         readyJob = null
         stopPolling()
@@ -177,16 +180,41 @@ class ComputerServiceBridge(
         }
     }
 
+    fun cancelPairing() {
+        val activeJob = pairJob ?: return
+        pairJob = null
+        activeJob.cancel()
+        if (bound && binder != null) startPolling()
+    }
+
     fun pairHost(hostUuid: String, pin: String, passphrase: String?, onResult: (DesktopResult<Unit>) -> Unit) {
-        val cmBinder = binder ?: return
+        val cmBinder = binder ?: return onResult(DesktopResult.Failure(DesktopError.Retryable("Computer service is still starting.")))
         val details = rawDetails[hostUuid] ?: cmBinder.getComputer(hostUuid)
-        if (details == null || details.activeAddress == null) return onResult(DesktopResult.Failure(DesktopError.Retryable("Host is offline or unreachable.")))
-        scope.launch {
+        if (details == null || details.activeAddress == null) {
+            return onResult(DesktopResult.Failure(DesktopError.Retryable("Host is offline or unreachable.")))
+        }
+        pairJob?.cancel()
+        pairJob = scope.launch(mainDispatcher) {
             stopPolling()
-            val res = HostOperationsHelper.pairHost(context, cmBinder, details, pin, passphrase)
-            startPolling()
-            if (res is DesktopResult.Success) refreshApps(details.uuid)
-            onResult(res)
+            withContext(ioDispatcher) { cmBinder.waitForPollingStopped() }
+            val res = try {
+                HostOperationsHelper.pairHost(context, cmBinder, details, pin, passphrase)
+            } finally {
+                pairJob = null
+            }
+            if (res is DesktopResult.Success) {
+                details.pairState = PairingManager.PairState.PAIRED
+                res.value?.let { details.serverCert = it }
+                upsertComputerDetails(details)
+            }
+            if (bound && binder != null) startPolling()
+            when (res) {
+                is DesktopResult.Success -> {
+                    refreshApps(details.uuid)
+                    onResult(DesktopResult.Success(Unit))
+                }
+                is DesktopResult.Failure -> onResult(res)
+            }
         }
     }
 
@@ -222,7 +250,7 @@ class ComputerServiceBridge(
         }
         return try {
             DesktopPrefsRepository.syncToLegacyPrefs(activity, prefs)
-            val nvApp = NvApp(app.name, "", app.appId, app.isHdrSupported)
+            val nvApp = NvApp(app.name, app.appUuid, app.appId, app.isHdrSupported)
             val intent = ServerHelper.createStartIntent(activity, nvApp, details, cmBinder, virtualDisplayOverride ?: prefs.useVirtualDisplay)
             intent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, prefs.resolveInputMode(app, modeOverride).name)
             intent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, (windowOverride ?: prefs.windowMode).name)
@@ -245,7 +273,14 @@ class ComputerServiceBridge(
         if (!details.rawAppList.isNullOrBlank()) {
             try {
                 updatedApps[details.uuid] = NvHTTP.getAppListByReader(StringReader(details.rawAppList)).map { nv ->
-                    AppEntry(nv.appId, nv.appName, details.uuid, details.runningGameId == nv.appId, nv.isHdrSupported)
+                    AppEntry(
+                        appId = nv.appId,
+                        name = nv.appName,
+                        hostUuid = details.uuid,
+                        isRunning = details.runningGameId == nv.appId,
+                        isHdrSupported = nv.isHdrSupported,
+                        appUuid = nv.appUUID?.takeIf { it.isNotBlank() }
+                    )
                 }
             } catch (ex: Exception) {
                 _state.value = _state.value.copy(error = DesktopError.Retryable("Failed parsing app list: ${ex.message}", ex))

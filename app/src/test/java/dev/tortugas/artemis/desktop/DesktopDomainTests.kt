@@ -277,4 +277,23 @@ class DesktopDomainTests {
         assertEquals(InputMode.DESKTOP_ABSOLUTE, custom.resolveInputMode(desktopApp))
         assertEquals(InputMode.GAMING_CAPTURED, custom.resolveInputMode(gameApp))
     }
+
+    @Test
+    fun `cycleAppModeOverride cycles AUTO to DESKTOP to GAMING to AUTO and AppEntry preserves appUuid`() {
+        val app = AppEntry(77, "Steam", "host-uuid-1", appUuid = "11111111-2222-3333-4444-555555555555")
+        assertEquals("11111111-2222-3333-4444-555555555555", app.appUuid)
+        assertNull(AppEntry(appId = 78, name = "Desktop", hostUuid = "host-uuid-1").appUuid)
+
+        val key = "host-uuid-1:77"
+        val step1 = DesktopPreferences().cycleAppModeOverride(app)
+        assertEquals(AppModeOverride.DESKTOP, step1.appModeOverrides[key])
+        assertEquals(InputMode.DESKTOP_ABSOLUTE, step1.resolveInputMode(app))
+
+        val step2 = step1.cycleAppModeOverride(app)
+        assertEquals(AppModeOverride.GAMING, step2.appModeOverrides[key])
+        assertEquals(InputMode.GAMING_CAPTURED, step2.resolveInputMode(app))
+
+        val step3 = step2.cycleAppModeOverride(app)
+        assertFalse(step3.appModeOverrides.containsKey(key))
+    }
 }

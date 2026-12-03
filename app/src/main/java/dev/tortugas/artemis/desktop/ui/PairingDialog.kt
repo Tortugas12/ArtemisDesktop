@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,12 +88,22 @@ fun PairingDialog(
     busy: Boolean,
     error: DesktopError?,
     onPair: (pin: String, passphrase: String?) -> Unit,
+    onCancelPairing: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var useOtpMode by remember { mutableStateOf(false) }
-    val generatedPin = remember(host.uuid) { PairingManager.generatePinString() }
-    var otpPin by remember { mutableStateOf("") }
-    var passphrase by remember { mutableStateOf("") }
+    var useOtpMode by remember(host.uuid) { mutableStateOf(false) }
+    var pinAttempt by remember(host.uuid) { mutableStateOf(0) }
+    val activePin = remember(host.uuid, pinAttempt) { PairingManager.generatePinString() }
+    var otpPin by remember(host.uuid) { mutableStateOf("") }
+    var passphrase by remember(host.uuid) { mutableStateOf("") }
+
+    LaunchedEffect(host.uuid, useOtpMode, pinAttempt) {
+        if (!useOtpMode) {
+            onPair(activePin, null)
+        } else {
+            onCancelPairing()
+        }
+    }
 
     ModalScrim(onDismiss = onDismiss) {
         Column(
@@ -119,9 +130,13 @@ fun PairingDialog(
                         .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Enter this PIN in Vibepollo / Apollo Web UI", style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextSecondary)
-                        Text(generatedPin, style = MaterialTheme.typography.headlineMedium, color = NocturneColors.AccentDesktop)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (busy) "Pairing active — enter this PIN in Vibepollo / Apollo now" else "Generate a new PIN to start pairing",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (busy) NocturneColors.StatusOnline else NocturneColors.TextSecondary
+                        )
+                        Text(activePin, style = MaterialTheme.typography.headlineMedium, color = NocturneColors.AccentDesktop)
                     }
                 }
             } else {
@@ -162,15 +177,21 @@ fun PairingDialog(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 ModalButton("Cancel", NocturneColors.TextSecondary, onClick = onDismiss)
                 Spacer(modifier = Modifier.width(10.dp))
-                ModalButton(
-                    label = if (busy) "Pairing..." else if (error != null) "Retry Pair" else "Start Pairing",
-                    accent = NocturneColors.AccentDesktop,
-                    enabled = !busy && (!useOtpMode || (otpPin.isNotBlank() && passphrase.isNotBlank())),
-                    onClick = {
-                        if (useOtpMode) onPair(otpPin.trim(), passphrase.trim())
-                        else onPair(generatedPin, null)
-                    }
-                )
+                if (!useOtpMode) {
+                    ModalButton(
+                        label = "Generate New PIN",
+                        accent = NocturneColors.AccentDesktop,
+                        enabled = true,
+                        onClick = { pinAttempt++ }
+                    )
+                } else {
+                    ModalButton(
+                        label = if (busy) "Pairing..." else if (error != null) "Retry OTP" else "Pair with OTP",
+                        accent = NocturneColors.AccentDesktop,
+                        enabled = !busy && otpPin.isNotBlank() && passphrase.isNotBlank(),
+                        onClick = { onPair(otpPin.trim(), passphrase.trim()) }
+                    )
+                }
             }
         }
     }

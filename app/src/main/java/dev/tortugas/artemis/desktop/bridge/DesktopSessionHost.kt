@@ -221,12 +221,15 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         if (!caller.isNullOrBlank() && prefsRepo.current.returnToCallerOnExit) {
             game.packageManager.getLaunchIntentForPackage(caller)?.let { game.startActivity(it) }
         }
-        game.finish()
     }
 
     override fun onAcceptResizeToWindow(width: Int, height: Int) {
+        val (savedW, savedH) = DesktopPrefsRepository.saveWindowResolutionForNextLaunch(game, width, height)
         prefsRepo.update { it.copy(windowMode = WindowMode.WINDOWED) }
-        _hudState.value = _hudState.value.copy(resizePromptSize = null, statusBanner = "Window size ${width}x${height} noted.")
+        _hudState.value = _hudState.value.copy(
+            resizePromptSize = null,
+            statusBanner = "Saved ${savedW}x${savedH} for next stream launch."
+        )
     }
 
     override fun onDismissResizePrompt() { _hudState.value = _hudState.value.copy(resizePromptSize = null) }

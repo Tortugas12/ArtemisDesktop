@@ -118,9 +118,6 @@ fun VideoSettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences) -
         SettingChipGroup("Audio Channels", AudioChannelConfig.entries, prefs.audioConfig, { it.label }) {
             onUpdate(prefs.copy(audioConfig = it))
         }
-        SettingSwitchRow("Mute Stream When Unfocused", "Silences host audio while switching local Googlebook windows", prefs.muteWhenUnfocused) {
-            onUpdate(prefs.copy(muteWhenUnfocused = it))
-        }
     }
 }
 

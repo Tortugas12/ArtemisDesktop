@@ -37,6 +37,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -93,7 +96,8 @@ fun AmbientHeroBackdrop(modifier: Modifier = Modifier) {
 fun PosterAppCard(
     app: AppEntry, resolvedMode: InputMode, gamepadActive: Boolean,
     onLaunchDefault: () -> Unit, onLaunchDesktop: () -> Unit, onLaunchWindowed: () -> Unit, onOpenContextMenu: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCycleMode: () -> Unit = {}
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -112,6 +116,15 @@ fun PosterAppCard(
             .background(if (highlighted) NocturneColors.CardSurfaceFocused else NocturneColors.CardSurface)
             .border(if (highlighted) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
             .hoverable(interactionSource).focusable(interactionSource = interactionSource)
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown && keyEvent.nativeKeyEvent.repeatCount == 0) {
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        android.view.KeyEvent.KEYCODE_BUTTON_X -> { onCycleMode(); true }
+                        android.view.KeyEvent.KEYCODE_BUTTON_Y -> { onOpenContextMenu(); true }
+                        else -> false
+                    }
+                } else false
+            }
             .onSecondaryClick(onOpenContextMenu).clickable(onClick = onLaunchDefault).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
