@@ -108,6 +108,7 @@ import android.widget.Toast;
 import android.widget.ImageButton;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import dev.tortugas.artemis.desktop.bridge.DesktopSessionHost;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.preference.PreferenceManager;
 
@@ -170,6 +171,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     private ControllerHandler controllerHandler;
     private KeyboardTranslator keyboardTranslator;
+    private DesktopSessionHost desktopSessionHost;
     private VirtualController virtualController;
 
     private KeyBoardController keyBoardController;
@@ -529,6 +531,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             streamContainer.setOnCapturedPointerListener(new View.OnCapturedPointerListener() {
                 @Override
                 public boolean onCapturedPointer(View view, MotionEvent motionEvent) {
+                    if (desktopSessionHost != null && desktopSessionHost.onCapturedPointer(motionEvent)) return true;
 //                    LimeLog.info("onCapturedPointer="+motionEvent.toString());
 //                    LimeLog.info("onCapturedPointer-Device="+motionEvent.getDevice().toString());
                     return handleMotionEvent(view, motionEvent);
@@ -808,6 +811,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 PlatformBinding.getCryptoProvider(this), serverCert);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator(prefConfig);
+        if (getIntent().hasExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE)) {
+            desktopSessionHost = new DesktopSessionHost(this);
+            desktopSessionHost.attach(streamContainer, conn, keyboardTranslator, httpConn);
+        }
 
         InputManager inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
         inputManager.registerInputDeviceListener(keyboardTranslator, null);
@@ -1409,6 +1416,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         // With Android native pointer capture, capture is lost when focus is lost,
         // so it must be requested again when focus is regained.
+        if (desktopSessionHost != null) {
+            desktopSessionHost.onWindowFocusChanged(hasFocus);
+            return;
+        }
         inputCaptureProvider.onWindowFocusChanged(hasFocus);
     }
 
@@ -1738,6 +1749,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
 
         // Destroy the capture provider
+        if (desktopSessionHost != null) {
+            desktopSessionHost.detach();
+            desktopSessionHost = null;
+        }
         inputCaptureProvider.destroy();
         streamContainer.onDestroy();
     }
@@ -2043,6 +2058,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyDown(KeyEvent event) {
+        if (desktopSessionHost != null && desktopSessionHost.onKeyEvent(event)) return true;
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -2134,6 +2150,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyUp(KeyEvent event) {
+        if (desktopSessionHost != null && desktopSessionHost.onKeyEvent(event)) return true;
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -3419,12 +3436,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean onGenericMotion(View view, MotionEvent event) {
+        if (desktopSessionHost != null && desktopSessionHost.onGenericMotion(event)) return true;
         return handleMotionEvent(view, event);
     }
 
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouch(View view, MotionEvent event) {
+        if (desktopSessionHost != null && desktopSessionHost.onTouch(view, event)) return true;
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
             // Tell the OS not to buffer input events for us
             //
@@ -3942,8 +3961,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
     }
 
+    public void disconnectForDesktop(boolean quitHostApp) { quitOnStop = quitHostApp; finish(); }
+    public int getStreamWidth() { return displayWidth; }
+    public int getStreamHeight() { return displayHeight; }
+
     @Override
     public void onPerfUpdate(final String text) {
+        if (desktopSessionHost != null) desktopSessionHost.onPerfTextUpdate(text);
         runOnUiThread(new Runnable() {
             @Override
             public void run() {

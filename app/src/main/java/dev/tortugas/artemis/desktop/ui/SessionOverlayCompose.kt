@@ -1,0 +1,194 @@
+package dev.tortugas.artemis.desktop.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import dev.tortugas.artemis.desktop.bridge.DesktopOverlayCallbacks
+import dev.tortugas.artemis.desktop.domain.InputMode
+import dev.tortugas.artemis.desktop.domain.SessionHudState
+import dev.tortugas.artemis.desktop.domain.WindowMode
+import dev.tortugas.artemis.desktop.ui.components.DesktopIcons
+import dev.tortugas.artemis.desktop.ui.theme.ArtemisDesktopTheme
+import dev.tortugas.artemis.desktop.ui.theme.NocturneColors
+import dev.tortugas.artemis.desktop.ui.theme.nocturneGlass
+import kotlinx.coroutines.flow.StateFlow
+
+@Composable
+fun SessionOverlayRoot(
+    hudFlow: StateFlow<SessionHudState>,
+    callbacks: DesktopOverlayCallbacks
+) {
+    val hud by hudFlow.collectAsState()
+    ArtemisDesktopTheme {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = hud.commandIslandVisible,
+                enter = slideInVertically { -it } + fadeIn(),
+                exit = slideOutVertically { -it } + fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                if (ev.type == PointerEventType.Enter) callbacks.onHoverStateChanged(true)
+                                else if (ev.type == PointerEventType.Exit) callbacks.onHoverStateChanged(false)
+                            }
+                        }
+                    }
+                ) {
+                    CommandIslandPill(hud, callbacks)
+                    if (hud.quickMenuVisible) {
+                        QuickCommandsPopover(hud, callbacks)
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = hud.statsHudVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopStart).padding(14.dp)
+            ) {
+                StatsHudOverlay(hud)
+            }
+
+            hud.resizePromptSize?.let { (w, h) ->
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 18.dp)
+                        .nocturneGlass(RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Window resized to ${w}x${h}", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextPrimary)
+                    IslandButton("Fit Virtual Display (${w}x${h})", null, NocturneColors.AccentDesktop) {
+                        callbacks.onAcceptResizeToWindow(w, h)
+                    }
+                    IslandButton("Dismiss", DesktopIcons.Close, NocturneColors.TextSecondary, callbacks::onDismissResizePrompt)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CommandIslandPill(hud: SessionHudState, callbacks: DesktopOverlayCallbacks) {
+    val modeTint = if (hud.inputMode == InputMode.DESKTOP_ABSOLUTE) NocturneColors.AccentDesktop else NocturneColors.AccentGaming
+    val modeLabel = if (hud.inputMode == InputMode.DESKTOP_ABSOLUTE) "Desktop Mode" else "Gaming Mode"
+    val winLabel = if (hud.windowMode == WindowMode.WINDOWED) "Fullscreen" else "Windowed"
+
+    Row(
+        modifier = Modifier
+            .nocturneGlass(RoundedCornerShape(22.dp), containerColor = NocturneColors.IslandGlass)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("${hud.appName} • ${hud.hostName}", style = MaterialTheme.typography.labelMedium, color = NocturneColors.TextSecondary)
+        IslandButton(modeLabel, DesktopIcons.Mouse, modeTint, callbacks::onToggleInputMode)
+        IslandButton(winLabel, if (hud.windowMode == WindowMode.WINDOWED) DesktopIcons.Fullscreen else DesktopIcons.Windowed, NocturneColors.TextPrimary, callbacks::onToggleWindowMode)
+        IslandButton("Stats", DesktopIcons.Stats, if (hud.statsHudVisible) NocturneColors.AccentDesktop else NocturneColors.TextSecondary, callbacks::onToggleStatsHud)
+        IslandButton("Commands", DesktopIcons.Terminal, NocturneColors.AccentGaming) {
+            callbacks.onToggleQuickMenu(!hud.quickMenuVisible)
+        }
+        IslandButton("Disconnect", DesktopIcons.Power, NocturneColors.Danger) {
+            callbacks.onDisconnect(quitHostApp = false)
+        }
+    }
+}
+
+@Composable
+fun StatsHudOverlay(hud: SessionHudState) {
+    Column(
+        modifier = Modifier
+            .nocturneGlass(RoundedCornerShape(12.dp), containerColor = NocturneColors.IslandGlass)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text("${hud.stats.codecLabel} • ${hud.stats.resolutionLabel}", style = MaterialTheme.typography.labelMedium, color = NocturneColors.AccentDesktop)
+        Text("${hud.stats.fps} FPS • Decode ${"%.1f".format(hud.stats.decodeLatencyMs)} ms", style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextPrimary)
+        Text("Input: ${hud.activeInputSource.name} • Pads: ${hud.connectedGamepadCount}", style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextSecondary)
+    }
+}
+
+@Composable
+fun QuickCommandsPopover(hud: SessionHudState, callbacks: DesktopOverlayCallbacks) {
+    Column(
+        modifier = Modifier
+            .nocturneGlass(RoundedCornerShape(14.dp), containerColor = NocturneColors.IslandGlass)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IslandButton("Ctrl+Alt+Del", DesktopIcons.Terminal, NocturneColors.AccentGaming, callbacks::onSendCtrlAltDel)
+            IslandButton("Win Key", DesktopIcons.Monitor, NocturneColors.AccentDesktop, callbacks::onSendWinKey)
+            IslandButton("Clipboard -> Host", DesktopIcons.Clipboard, NocturneColors.TextPrimary, callbacks::onSyncClipboardToHost)
+            IslandButton("Host -> Clipboard", DesktopIcons.Clipboard, NocturneColors.TextPrimary, callbacks::onSyncClipboardFromHost)
+            IslandButton("Quit Host App", DesktopIcons.Power, NocturneColors.Danger) {
+                callbacks.onDisconnect(quitHostApp = true)
+            }
+        }
+        if (hud.serverCommands.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                hud.serverCommands.take(5).forEach { cmd ->
+                    IslandButton(cmd.name, DesktopIcons.Play, NocturneColors.AccentDesktop) {
+                        cmd.id.toIntOrNull()?.let(callbacks::onExecServerCommand)
+                    }
+                }
+            }
+        }
+        hud.lastClipboardSyncSummary?.let { msg ->
+            Text(msg, style = MaterialTheme.typography.bodySmall, color = NocturneColors.StatusOnline)
+        }
+    }
+}
+
+@Composable
+private fun IslandButton(label: String, icon: ImageVector?, tint: Color, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.14f))
+            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon?.let { Icon(it, contentDescription = label, tint = tint, modifier = Modifier.size(14.dp)) }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
+    }
+}

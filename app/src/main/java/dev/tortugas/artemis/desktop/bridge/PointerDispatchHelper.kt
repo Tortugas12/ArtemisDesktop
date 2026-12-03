@@ -1,0 +1,81 @@
+package dev.tortugas.artemis.desktop.bridge
+
+import android.view.InputDevice
+import android.view.MotionEvent
+import com.limelight.nvstream.NvConnection
+import com.limelight.nvstream.input.MouseButtonPacket
+import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
+import dev.tortugas.artemis.desktop.domain.TouchpadAction
+import dev.tortugas.artemis.desktop.domain.TouchpadCaptureTracker
+
+internal class PointerDispatchHelper {
+    private val touchpadTracker = TouchpadCaptureTracker()
+    private var lastButtonState = 0
+
+    fun reset() {
+        touchpadTracker.reset()
+        lastButtonState = 0
+    }
+
+    fun dispatchCaptured(connection: NvConnection, event: MotionEvent, prefs: DesktopPreferences) {
+        val isTouchpad = InputDeviceClassifier.isTouchpadSource(event.source) ||
+            (event.source and InputDevice.SOURCE_CLASS_POSITION) != 0
+        if (isTouchpad) {
+            val action = event.actionMasked
+            val isDownOrUp = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+            val count = event.pointerCount
+            var sumX = 0f; var sumY = 0f
+            for (i in 0 until count) { sumX += event.getX(i); sumY += event.getY(i) }
+            val cx = if (count > 0) sumX / count else 0f
+            val cy = if (count > 0) sumY / count else 0f
+            when (val tp = touchpadTracker.onEvent(
+                isDownOrUp, count, cx, cy,
+                event.getAxisValue(MotionEvent.AXIS_RELATIVE_X), event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y),
+                prefs.trackpadSensitivity, prefs.naturalScroll
+            )) {
+                is TouchpadAction.RelativeMove -> {
+                    val dx = tp.dx.toInt().toShort(); val dy = tp.dy.toInt().toShort()
+                    if (dx.toInt() != 0 || dy.toInt() != 0) connection.sendMouseMove(dx, dy)
+                }
+                is TouchpadAction.Scroll -> {
+                    if (tp.vScroll != 0f) connection.sendMouseHighResScroll((tp.vScroll * 120f).toInt().toShort())
+                    if (tp.hScroll != 0f) connection.sendMouseHighResHScroll((tp.hScroll * 120f).toInt().toShort())
+                }
+                TouchpadAction.None -> Unit
+            }
+        } else {
+            val relX = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X).let { if (it != 0f) it else event.x }
+            val relY = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).let { if (it != 0f) it else event.y }
+            val dx = (relX * prefs.trackpadSensitivity).toInt().toShort()
+            val dy = (relY * prefs.trackpadSensitivity).toInt().toShort()
+            if (dx.toInt() != 0 || dy.toInt() != 0) connection.sendMouseMove(dx, dy)
+            dispatchScrollAxes(connection, event)
+        }
+        dispatchButtons(connection, event.buttonState)
+    }
+
+    fun dispatchScrollAxes(connection: NvConnection, event: MotionEvent) {
+        if (event.actionMasked != MotionEvent.ACTION_SCROLL) return
+        val v = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        val h = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+        if (v != 0f) connection.sendMouseHighResScroll((v * 120f).toInt().toShort())
+        if (h != 0f) connection.sendMouseHighResHScroll((h * 120f).toInt().toShort())
+    }
+
+    fun dispatchButtons(connection: NvConnection, buttonState: Int) {
+        val changed = buttonState xor lastButtonState
+        if (changed == 0) return
+        toggleButton(connection, changed, buttonState, MotionEvent.BUTTON_PRIMARY, MouseButtonPacket.BUTTON_LEFT)
+        toggleButton(connection, changed, buttonState, MotionEvent.BUTTON_SECONDARY, MouseButtonPacket.BUTTON_RIGHT)
+        toggleButton(connection, changed, buttonState, MotionEvent.BUTTON_TERTIARY, MouseButtonPacket.BUTTON_MIDDLE)
+        toggleButton(connection, changed, buttonState, MotionEvent.BUTTON_BACK, MouseButtonPacket.BUTTON_X1)
+        toggleButton(connection, changed, buttonState, MotionEvent.BUTTON_FORWARD, MouseButtonPacket.BUTTON_X2)
+        lastButtonState = buttonState
+    }
+
+    private fun toggleButton(connection: NvConnection, changed: Int, state: Int, androidBit: Int, moonButton: Byte) {
+        if ((changed and androidBit) == 0) return
+        if ((state and androidBit) != 0) connection.sendMouseButtonDown(moonButton) else connection.sendMouseButtonUp(moonButton)
+    }
+}

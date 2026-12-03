@@ -47,3 +47,8 @@ app/.externalNativeBuild/
 
 # agent files
 AGENTS.md
+*-antigravity-plan.md
+*.jks
+*.keystore
+keystore.properties
+.env*

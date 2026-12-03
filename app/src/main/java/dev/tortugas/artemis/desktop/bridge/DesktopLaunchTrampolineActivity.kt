@@ -1,0 +1,172 @@
+package dev.tortugas.artemis.desktop.bridge
+
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.IBinder
+import android.widget.Toast
+import com.limelight.BuildConfig
+import com.limelight.computers.ComputerManagerService
+import com.limelight.nvstream.http.ComputerDetails
+import com.limelight.nvstream.http.NvApp
+import com.limelight.nvstream.http.NvHTTP
+import com.limelight.nvstream.http.PairingManager
+import com.limelight.nvstream.wol.WakeOnLanSender
+import com.limelight.utils.ServerHelper
+import dev.tortugas.artemis.desktop.domain.AppEntry
+import dev.tortugas.artemis.desktop.domain.DesktopLaunchContract
+import dev.tortugas.artemis.desktop.domain.DesktopLaunchRequest
+import dev.tortugas.artemis.desktop.domain.DesktopResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.StringReader
+
+class DesktopLaunchTrampolineActivity : Activity() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var binder: ComputerManagerService.ComputerManagerBinder? = null
+    private var bound = false
+    private var pendingRequest: DesktopLaunchRequest? = null
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            binder = service as? ComputerManagerService.ComputerManagerBinder
+            val req = pendingRequest ?: return
+            resolveAndLaunch(req)
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            binder = null
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val uriString = intent?.dataString
+        if (uriString.isNullOrBlank()) {
+            failAndFinish("Launch link missing URI data.")
+            return
+        }
+
+        when (val parsed = DesktopLaunchContract.parseLaunchUri(uriString, BuildConfig.DEEP_LINK_SCHEME)) {
+            is DesktopResult.Failure -> failAndFinish(parsed.error.userMessage)
+            is DesktopResult.Success -> {
+                pendingRequest = parsed.value
+                val svcIntent = Intent(this, ComputerManagerService::class.java)
+                bindService(svcIntent, connection, Context.BIND_AUTO_CREATE)
+                bound = true
+            }
+        }
+    }
+
+    private fun resolveAndLaunch(req: DesktopLaunchRequest) {
+        val cmBinder = binder
+        if (cmBinder == null) {
+            failAndFinish("Computer manager service unavailable.")
+            return
+        }
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                cmBinder.waitForReady()
+                val prefsRepo = DesktopPrefsRepository.getInstance(this@DesktopLaunchTrampolineActivity)
+                val prefs = prefsRepo.current
+                val targetHost = findHost(cmBinder, req.hostIdentifier)
+                if (targetHost == null) {
+                    failAndFinish("Host '${req.hostIdentifier}' is not paired in Artemis Desktop.")
+                    return@launch
+                }
+                if (targetHost.state == ComputerDetails.State.OFFLINE && prefs.autoWakeOnDeepLink) {
+                    WakeOnLanSender.sendWolPacket(targetHost)
+                    delay(1500)
+                }
+                val refreshed = cmBinder.getComputer(targetHost.uuid) ?: targetHost
+                if (refreshed.pairState != PairingManager.PairState.PAIRED || refreshed.activeAddress == null) {
+                    failAndFinish("Host '${refreshed.name}' is offline or unpaired.")
+                    return@launch
+                }
+
+                val nvApp = resolveApp(refreshed, req.appIdentifier)
+                val entry = AppEntry(
+                    appId = nvApp.appId,
+                    name = nvApp.appName,
+                    hostUuid = refreshed.uuid,
+                    isHdrSupported = nvApp.isHdrSupported
+                )
+                val resolvedMode = prefs.resolveInputMode(entry, req.modeHint)
+                val resolvedWindow = req.windowMode ?: prefs.windowMode
+                val withVd = req.useVirtualDisplay ?: prefs.useVirtualDisplay
+
+                withContext(Dispatchers.Main) {
+                    DesktopPrefsRepository.syncToLegacyPrefs(this@DesktopLaunchTrampolineActivity, prefs)
+                    val startIntent = ServerHelper.createStartIntent(
+                        this@DesktopLaunchTrampolineActivity,
+                        nvApp,
+                        refreshed,
+                        cmBinder,
+                        withVd
+                    )
+                    startIntent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, resolvedMode.name)
+                    startIntent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, resolvedWindow.name)
+                    req.returnPackage?.let {
+                        startIntent.putExtra(DesktopSessionHost.EXTRA_RETURN_PACKAGE, it)
+                    }
+                    startActivity(startIntent)
+                    finish()
+                }
+            } catch (ex: Exception) {
+                failAndFinish("Failed deep-link launch: ${ex.message ?: "unknown error"}")
+            }
+        }
+    }
+
+    private fun findHost(
+        cmBinder: ComputerManagerService.ComputerManagerBinder,
+        identifier: String
+    ): ComputerDetails? {
+        cmBinder.getComputer(identifier)?.let { return it }
+        val dummy = ComputerDetails().apply {
+            manualAddress = ComputerDetails.AddressTuple(identifier, NvHTTP.DEFAULT_HTTP_PORT)
+        }
+        return if (cmBinder.addComputerBlocking(dummy)) {
+            cmBinder.getComputer(dummy.uuid) ?: dummy
+        } else {
+            null
+        }
+    }
+
+    private fun resolveApp(details: ComputerDetails, appIdentifier: String): NvApp {
+        val numericId = appIdentifier.toIntOrNull()
+        val parsedApps = details.rawAppList?.takeIf { it.isNotBlank() }?.let { raw ->
+            NvHTTP.getAppListByReader(StringReader(raw))
+        } ?: emptyList()
+
+        return parsedApps.firstOrNull { app ->
+            (numericId != null && app.appId == numericId) ||
+                app.appName.equals(appIdentifier, ignoreCase = true)
+        } ?: NvApp(appIdentifier, "", numericId ?: 0, false)
+    }
+
+    private fun failAndFinish(message: String) {
+        runOnUiThread {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            finish()
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (bound) {
+            unbindService(connection)
+            bound = false
+        }
+        scope.cancel()
+    }
+}

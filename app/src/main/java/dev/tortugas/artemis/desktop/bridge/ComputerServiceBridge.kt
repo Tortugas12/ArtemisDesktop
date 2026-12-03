@@ -1,0 +1,203 @@
+package dev.tortugas.artemis.desktop.bridge
+
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import com.limelight.computers.ComputerManagerListener
+import com.limelight.computers.ComputerManagerService
+import com.limelight.nvstream.http.ComputerDetails
+import com.limelight.nvstream.http.NvApp
+import com.limelight.nvstream.http.NvHTTP
+import com.limelight.nvstream.http.PairingManager
+import com.limelight.utils.ServerHelper
+import dev.tortugas.artemis.desktop.domain.AppEntry
+import dev.tortugas.artemis.desktop.domain.DesktopError
+import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.DesktopResult
+import dev.tortugas.artemis.desktop.domain.HostSummary
+import dev.tortugas.artemis.desktop.domain.LaunchModeHint
+import dev.tortugas.artemis.desktop.domain.WindowMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.StringReader
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class DesktopLibraryState(
+    val hosts: List<HostSummary> = emptyList(),
+    val selectedHostUuid: String? = null,
+    val appsByHost: Map<String, List<AppEntry>> = emptyMap(),
+    val isScanning: Boolean = false,
+    val error: DesktopError? = null,
+    val lastSessionHostUuid: String? = null,
+    val lastSessionAppId: Int? = null
+)
+
+class ComputerServiceBridge(private val context: Context, private val scope: CoroutineScope) {
+    private val rawDetails = linkedMapOf<String, ComputerDetails>()
+    private val isConnecting = AtomicBoolean(false)
+    private var binder: ComputerManagerService.ComputerManagerBinder? = null
+    private var bound = false
+    private var polling = false
+
+    private val _state = MutableStateFlow(DesktopLibraryState())
+    val state: StateFlow<DesktopLibraryState> = _state.asStateFlow()
+
+    private val listener = ComputerManagerListener { details ->
+        scope.launch(Dispatchers.Main) { upsertComputerDetails(details) }
+    }
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            binder = service as? ComputerManagerService.ComputerManagerBinder ?: return
+            startPolling()
+        }
+        override fun onServiceDisconnected(name: ComponentName?) {
+            binder = null; polling = false
+        }
+    }
+
+    fun bindAndStart() {
+        isConnecting.set(false)
+        if (!bound) {
+            context.bindService(Intent(context, ComputerManagerService::class.java), serviceConnection, Context.BIND_AUTO_CREATE)
+            bound = true
+        } else startPolling()
+    }
+
+    fun stopAndUnbind() {
+        stopPolling()
+        if (bound) { context.unbindService(serviceConnection); bound = false }
+    }
+
+    fun resetConnectGuard() = isConnecting.set(false)
+    fun clearError() { _state.value = _state.value.copy(error = null) }
+
+    fun selectHost(uuid: String) {
+        _state.value = _state.value.copy(selectedHostUuid = uuid, error = null)
+        refreshApps(uuid)
+    }
+
+    fun startPolling() {
+        val cmBinder = binder ?: return
+        if (polling) return
+        polling = true
+        _state.value = _state.value.copy(isScanning = true)
+        cmBinder.startPolling(listener)
+    }
+
+    fun stopPolling() {
+        if (!polling) return
+        binder?.stopPolling()
+        polling = false
+        _state.value = _state.value.copy(isScanning = false)
+    }
+
+    fun addManualHost(address: String, onComplete: (DesktopResult<HostSummary>) -> Unit) {
+        val cmBinder = binder ?: return onComplete(DesktopResult.Failure(DesktopError.Retryable("Computer service is still starting.")))
+        scope.launch {
+            when (val res = HostOperationsHelper.addManualHost(cmBinder, address)) {
+                is DesktopResult.Success -> {
+                    upsertComputerDetails(res.value); selectHost(res.value.uuid)
+                    onComplete(DesktopResult.Success(HostOperationsHelper.toHostSummary(res.value)))
+                }
+                is DesktopResult.Failure -> onComplete(res)
+            }
+        }
+    }
+
+    fun refreshApps(hostUuid: String) {
+        val cmBinder = binder ?: return
+        val details = rawDetails[hostUuid] ?: cmBinder.getComputer(hostUuid) ?: return
+        if (details.pairState != PairingManager.PairState.PAIRED || details.activeAddress == null) return
+        scope.launch {
+            when (val res = HostOperationsHelper.fetchApps(context, cmBinder, details)) {
+                is DesktopResult.Success -> _state.value = _state.value.copy(appsByHost = _state.value.appsByHost + (hostUuid to res.value), error = null)
+                is DesktopResult.Failure -> _state.value = _state.value.copy(error = res.error)
+            }
+        }
+    }
+
+    fun pairHost(hostUuid: String, pin: String, passphrase: String?, onResult: (DesktopResult<Unit>) -> Unit) {
+        val cmBinder = binder ?: return
+        val details = rawDetails[hostUuid] ?: cmBinder.getComputer(hostUuid)
+        if (details == null || details.activeAddress == null) return onResult(DesktopResult.Failure(DesktopError.Retryable("Host is offline or unreachable.")))
+        scope.launch {
+            stopPolling()
+            val res = HostOperationsHelper.pairHost(context, cmBinder, details, pin, passphrase)
+            startPolling()
+            if (res is DesktopResult.Success) refreshApps(details.uuid)
+            onResult(res)
+        }
+    }
+
+    fun wakeHost(hostUuid: String) {
+        val details = rawDetails[hostUuid] ?: return
+        scope.launch {
+            val res = HostOperationsHelper.wakeHost(details)
+            if (res is DesktopResult.Failure) _state.value = _state.value.copy(error = res.error)
+        }
+    }
+
+    fun quitRunningApp(hostUuid: String) {
+        val cmBinder = binder ?: return
+        val details = rawDetails[hostUuid] ?: return
+        if (details.activeAddress == null) return
+        scope.launch {
+            val res = HostOperationsHelper.quitRunningApp(context, cmBinder, details)
+            if (res is DesktopResult.Failure) _state.value = _state.value.copy(error = res.error)
+        }
+    }
+
+    fun launchApp(
+        activity: Activity, app: AppEntry, prefs: DesktopPreferences,
+        modeOverride: LaunchModeHint = LaunchModeHint.AUTO, windowOverride: WindowMode? = null,
+        virtualDisplayOverride: Boolean? = null, returnPackage: String? = null
+    ): DesktopResult<Unit> {
+        if (!isConnecting.compareAndSet(false, true)) return DesktopResult.Failure(DesktopError.Retryable("Session launch already in progress."))
+        val cmBinder = binder
+        val details = rawDetails[app.hostUuid] ?: cmBinder?.getComputer(app.hostUuid)
+        if (cmBinder == null || details == null || details.activeAddress == null) {
+            isConnecting.set(false)
+            return DesktopResult.Failure(DesktopError.Retryable("Host is offline or not ready yet."))
+        }
+        return try {
+            DesktopPrefsRepository.syncToLegacyPrefs(activity, prefs)
+            val nvApp = NvApp(app.name, "", app.appId, app.isHdrSupported)
+            val intent = ServerHelper.createStartIntent(activity, nvApp, details, cmBinder, virtualDisplayOverride ?: prefs.useVirtualDisplay)
+            intent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, prefs.resolveInputMode(app, modeOverride).name)
+            intent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, (windowOverride ?: prefs.windowMode).name)
+            if (!returnPackage.isNullOrBlank()) intent.putExtra(DesktopSessionHost.EXTRA_RETURN_PACKAGE, returnPackage)
+            _state.value = _state.value.copy(lastSessionHostUuid = app.hostUuid, lastSessionAppId = app.appId)
+            activity.startActivity(intent)
+            DesktopResult.Success(Unit)
+        } catch (ex: Exception) {
+            isConnecting.set(false)
+            DesktopResult.Failure(DesktopError.Retryable("Failed starting stream: ${ex.message}", ex))
+        }
+    }
+
+    private fun upsertComputerDetails(details: ComputerDetails) {
+        if (details.uuid.isNullOrBlank()) return
+        rawDetails[details.uuid] = details
+        val summaries = rawDetails.values.map(HostOperationsHelper::toHostSummary)
+        val selected = _state.value.selectedHostUuid ?: summaries.firstOrNull()?.uuid
+        val updatedApps = _state.value.appsByHost.toMutableMap()
+        if (!details.rawAppList.isNullOrBlank()) {
+            try {
+                updatedApps[details.uuid] = NvHTTP.getAppListByReader(StringReader(details.rawAppList)).map { nv ->
+                    AppEntry(nv.appId, nv.appName, details.uuid, details.runningGameId == nv.appId, nv.isHdrSupported)
+                }
+            } catch (ex: Exception) {
+                _state.value = _state.value.copy(error = DesktopError.Retryable("Failed parsing app list: ${ex.message}", ex))
+            }
+        }
+        _state.value = _state.value.copy(hosts = summaries, selectedHostUuid = selected, appsByHost = updatedApps)
+    }
+}

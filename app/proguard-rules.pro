@@ -46,3 +46,13 @@
 # MPAndroidChart
 -keep class com.github.mikephil.charting.** { *; }
 -dontwarn com.github.mikephil.charting.**
+
+# Artemis Desktop Kotlinx Serialization
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class dev.tortugas.artemis.desktop.** {
+    *** Companion;
+}
+-keepclasseswithmembers class dev.tortugas.artemis.desktop.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}

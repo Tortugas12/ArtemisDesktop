@@ -1,0 +1,280 @@
+package dev.tortugas.artemis.desktop
+
+import dev.tortugas.artemis.desktop.domain.ActiveInputSource
+import dev.tortugas.artemis.desktop.domain.AppEntry
+import dev.tortugas.artemis.desktop.domain.AppModeOverride
+import dev.tortugas.artemis.desktop.domain.DesktopError
+import dev.tortugas.artemis.desktop.domain.DesktopKeyCodes
+import dev.tortugas.artemis.desktop.domain.DesktopLaunchContract
+import dev.tortugas.artemis.desktop.domain.DesktopLaunchRequest
+import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
+import dev.tortugas.artemis.desktop.domain.DesktopResult
+import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
+import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
+import dev.tortugas.artemis.desktop.domain.InputMode
+import dev.tortugas.artemis.desktop.domain.InputSourceFlags
+import dev.tortugas.artemis.desktop.domain.LaunchModeHint
+import dev.tortugas.artemis.desktop.domain.ModifierState
+import dev.tortugas.artemis.desktop.domain.ShortcutChordDetector
+import dev.tortugas.artemis.desktop.domain.TouchpadAction
+import dev.tortugas.artemis.desktop.domain.TouchpadCaptureTracker
+import dev.tortugas.artemis.desktop.domain.VideoCodecPref
+import dev.tortugas.artemis.desktop.domain.WindowMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DesktopDomainTests {
+
+    @Test
+    fun `launch URI parses full valid OdinDeck request and ignores unknown params`() {
+        val uri = "artemisdesktop://launch?host=100.64.1.12&app=Virtual%20Desktop&mode=desktop&window=windowed&vd=true&width=2560&height=1440&fps=120&returnPackage=dev.tortugas.odindeck&futureParam=42"
+        val res = DesktopLaunchContract.parseLaunchUri(uri)
+        assertTrue(res is DesktopResult.Success)
+        val req = (res as DesktopResult.Success).value
+        assertEquals("100.64.1.12", req.hostIdentifier)
+        assertEquals("Virtual Desktop", req.appIdentifier)
+        assertEquals(LaunchModeHint.DESKTOP, req.modeHint)
+        assertEquals(WindowMode.WINDOWED, req.windowMode)
+        assertEquals(true, req.useVirtualDisplay)
+        assertEquals(2560, req.width)
+        assertEquals(1440, req.height)
+        assertEquals(120, req.fps)
+        assertEquals("dev.tortugas.odindeck", req.returnPackage)
+    }
+
+    @Test
+    fun `launch URI round-trips cleanly`() {
+        val original = DesktopLaunchRequest(
+            hostIdentifier = "office-pc-uuid",
+            appIdentifier = "Steam Big Picture",
+            modeHint = LaunchModeHint.GAMING,
+            windowMode = WindowMode.BORDERLESS_FULLSCREEN,
+            useVirtualDisplay = false,
+            width = 3840,
+            height = 2160,
+            fps = 120,
+            returnPackage = "dev.tortugas.odindeck"
+        )
+        val built = DesktopLaunchContract.buildLaunchUri(original)
+        val parsed = DesktopLaunchContract.parseLaunchUri(built)
+        assertEquals(DesktopResult.Success(original), parsed)
+    }
+
+    @Test
+    fun `launch URI rejects missing required fields and out-of-range dimensions`() {
+        val missingApp = DesktopLaunchContract.parseLaunchUri("artemisdesktop://launch?host=192.168.1.50")
+        assertTrue(missingApp is DesktopResult.Failure)
+        assertTrue((missingApp as DesktopResult.Failure).error is DesktopError.UserActionable)
+
+        val badWidth = DesktopLaunchContract.parseLaunchUri("artemisdesktop://launch?host=pc&app=Playnite&width=320")
+        assertTrue(badWidth is DesktopResult.Failure)
+
+        val badFps = DesktopLaunchContract.parseLaunchUri("artemisdesktop://launch?host=pc&app=Playnite&fps=480")
+        assertTrue(badFps is DesktopResult.Failure)
+
+        val badScheme = DesktopLaunchContract.parseLaunchUri("other://launch?host=pc&app=Playnite")
+        assertTrue(badScheme is DesktopResult.Failure)
+    }
+
+    @Test
+    fun `input device classifier prioritizes touchpad, mouse, keyboard, and gamepad bitmasks`() {
+        assertEquals(
+            ActiveInputSource.TRACKPAD,
+            InputDeviceClassifier.classifySource(InputSourceFlags.SOURCE_TOUCHPAD or InputSourceFlags.SOURCE_MOUSE)
+        )
+        assertEquals(
+            ActiveInputSource.MOUSE,
+            InputDeviceClassifier.classifySource(InputSourceFlags.SOURCE_MOUSE_RELATIVE, isExternal = true)
+        )
+        assertEquals(
+            ActiveInputSource.GAMEPAD,
+            InputDeviceClassifier.classifySource(InputSourceFlags.SOURCE_GAMEPAD or InputSourceFlags.SOURCE_KEYBOARD)
+        )
+        assertEquals(
+            ActiveInputSource.GAMEPAD,
+            InputDeviceClassifier.classifySource(InputSourceFlags.SOURCE_JOYSTICK)
+        )
+        assertEquals(
+            ActiveInputSource.KEYBOARD,
+            InputDeviceClassifier.classifySource(InputSourceFlags.SOURCE_KEYBOARD)
+        )
+    }
+
+    @Test
+    fun `touchpad capture tracker prevents finger-down and finger-lift cursor jumps`() {
+        val tracker = TouchpadCaptureTracker()
+
+        // First finger down must reset and emit None (not jump to 500,300)
+        assertEquals(
+            TouchpadAction.None,
+            tracker.onEvent(
+                isDownOrUp = true,
+                pointerCount = 1,
+                centroidX = 500f,
+                centroidY = 300f,
+                axisRelX = 0f,
+                axisRelY = 0f,
+                sensitivity = 1.5f,
+                naturalScroll = true
+            )
+        )
+
+        // First move sample initializes anchor, emits None
+        assertEquals(
+            TouchpadAction.None,
+            tracker.onEvent(
+                isDownOrUp = false,
+                pointerCount = 1,
+                centroidX = 500f,
+                centroidY = 300f,
+                axisRelX = 0f,
+                axisRelY = 0f,
+                sensitivity = 1.5f,
+                naturalScroll = true
+            )
+        )
+
+        // Second move sample computes delta (12, -8) * 1.5 = (18, -12)
+        assertEquals(
+            TouchpadAction.RelativeMove(18f, -12f),
+            tracker.onEvent(
+                isDownOrUp = false,
+                pointerCount = 1,
+                centroidX = 512f,
+                centroidY = 292f,
+                axisRelX = 0f,
+                axisRelY = 0f,
+                sensitivity = 1.5f,
+                naturalScroll = true
+            )
+        )
+
+        // Adding a second finger switches pointerCount 1 -> 2, must absorb transition (None)
+        assertEquals(
+            TouchpadAction.None,
+            tracker.onEvent(
+                isDownOrUp = false,
+                pointerCount = 2,
+                centroidX = 600f,
+                centroidY = 400f,
+                axisRelX = 0f,
+                axisRelY = 0f,
+                sensitivity = 1.5f,
+                naturalScroll = true
+            )
+        )
+
+        // Two-finger move emits scroll
+        val scroll = tracker.onEvent(
+            isDownOrUp = false,
+            pointerCount = 2,
+            centroidX = 600f,
+            centroidY = 440f,
+            axisRelX = 0f,
+            axisRelY = 0f,
+            sensitivity = 1.5f,
+            naturalScroll = false
+        )
+        assertEquals(TouchpadAction.Scroll(hScroll = -0.0f, vScroll = -2.0f), scroll)
+
+        // Finger lift resets cleanly; next touch at (100, 100) must not jump (-500, -340)
+        assertEquals(
+            TouchpadAction.None,
+            tracker.onEvent(
+                isDownOrUp = true,
+                pointerCount = 1,
+                centroidX = 600f,
+                centroidY = 440f,
+                axisRelX = 0f,
+                axisRelY = 0f,
+                sensitivity = 1.5f,
+                naturalScroll = true
+            )
+        )
+        assertEquals(
+            TouchpadAction.None,
+            tracker.onEvent(
+                isDownOrUp = false,
+                pointerCount = 1,
+                centroidX = 100f,
+                centroidY = 100f,
+                axisRelX = 0f,
+                axisRelY = 0f,
+                sensitivity = 1.5f,
+                naturalScroll = true
+            )
+        )
+    }
+
+    @Test
+    fun `shortcut chord detector handles all 6 chords, suppresses repeats, and ignores plain keys`() {
+        val allMods = ModifierState(ctrl = true, alt = true, shift = true)
+        assertEquals(
+            DesktopShortcutAction.QUIT_SESSION,
+            ShortcutChordDetector.detect(true, 0, DesktopKeyCodes.KEYCODE_Q, allMods)
+        )
+        assertEquals(
+            DesktopShortcutAction.TOGGLE_INPUT_GRAB,
+            ShortcutChordDetector.detect(true, 0, DesktopKeyCodes.KEYCODE_Z, allMods)
+        )
+        assertEquals(
+            DesktopShortcutAction.TOGGLE_INPUT_MODE,
+            ShortcutChordDetector.detect(true, 0, DesktopKeyCodes.KEYCODE_M, allMods)
+        )
+        assertEquals(
+            DesktopShortcutAction.TOGGLE_FULLSCREEN,
+            ShortcutChordDetector.detect(true, 0, DesktopKeyCodes.KEYCODE_F, allMods)
+        )
+        assertEquals(
+            DesktopShortcutAction.TOGGLE_STATS_HUD,
+            ShortcutChordDetector.detect(true, 0, DesktopKeyCodes.KEYCODE_S, allMods)
+        )
+        assertEquals(
+            DesktopShortcutAction.OPEN_QUICK_MENU,
+            ShortcutChordDetector.detect(true, 0, DesktopKeyCodes.KEYCODE_X, allMods)
+        )
+
+        // Repeat suppression & key-up suppression
+        assertNull(ShortcutChordDetector.detect(true, 1, DesktopKeyCodes.KEYCODE_M, allMods))
+        assertNull(ShortcutChordDetector.detect(false, 0, DesktopKeyCodes.KEYCODE_M, allMods))
+
+        // Partial modifiers pass through
+        assertNull(
+            ShortcutChordDetector.detect(
+                true,
+                0,
+                DesktopKeyCodes.KEYCODE_Q,
+                ModifierState(ctrl = true, alt = false, shift = true)
+            )
+        )
+    }
+
+    @Test
+    fun `preferences codec round-trips and recovers cleanly from corrupt JSON`() {
+        val custom = DesktopPreferences(
+            windowMode = WindowMode.WINDOWED,
+            videoCodec = VideoCodecPref.AV1,
+            bitrateMbps = 250,
+            naturalScroll = false,
+            appModeOverrides = mapOf("host1:42" to AppModeOverride.DESKTOP)
+        )
+        val encoded = DesktopPreferencesCodec.encode(custom)
+        val decoded = DesktopPreferencesCodec.decode(encoded)
+        assertEquals(DesktopResult.Success(custom), decoded)
+
+        val corrupt = DesktopPreferencesCodec.decode("{not-valid-json")
+        assertTrue(corrupt is DesktopResult.Failure)
+        assertTrue((corrupt as DesktopResult.Failure).error is DesktopError.Retryable)
+
+        val desktopApp = AppEntry(appId = 1, name = "Virtual Desktop", hostUuid = "h1")
+        val gameApp = AppEntry(appId = 2, name = "Elden Ring", hostUuid = "h1")
+        assertTrue(desktopApp.isDesktopApp)
+        assertFalse(gameApp.isDesktopApp)
+        assertEquals(InputMode.DESKTOP_ABSOLUTE, custom.resolveInputMode(desktopApp))
+        assertEquals(InputMode.GAMING_CAPTURED, custom.resolveInputMode(gameApp))
+    }
+}

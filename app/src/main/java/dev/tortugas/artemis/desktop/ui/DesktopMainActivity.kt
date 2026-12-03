@@ -1,0 +1,213 @@
+package dev.tortugas.artemis.desktop.ui
+
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.lifecycle.lifecycleScope
+import dev.tortugas.artemis.desktop.bridge.ComputerServiceBridge
+import dev.tortugas.artemis.desktop.bridge.DesktopPrefsRepository
+import dev.tortugas.artemis.desktop.bridge.HardwareDeviceMonitor
+import dev.tortugas.artemis.desktop.domain.DesktopError
+import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.DesktopResult
+import dev.tortugas.artemis.desktop.domain.HostSummary
+import dev.tortugas.artemis.desktop.ui.theme.ArtemisDesktopTheme
+
+class DesktopMainActivity : ComponentActivity() {
+    private lateinit var prefsRepo: DesktopPrefsRepository
+    private lateinit var deviceMonitor: HardwareDeviceMonitor
+    private lateinit var computerBridge: ComputerServiceBridge
+
+    private var showSettingsModal by mutableStateOf(false)
+    private var showAddHostModal by mutableStateOf(false)
+    private var pairingHost by mutableStateOf<HostSummary?>(null)
+    private var modalBusy by mutableStateOf(false)
+    private var modalError by mutableStateOf<DesktopError?>(null)
+    private val searchFocusRequester = FocusRequester()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefsRepo = DesktopPrefsRepository.getInstance(this)
+        deviceMonitor = HardwareDeviceMonitor(this)
+        computerBridge = ComputerServiceBridge(this, lifecycleScope)
+
+        setContent {
+            val libraryState by computerBridge.state.collectAsState()
+            val devicesState by deviceMonitor.state.collectAsState()
+            val prefs by prefsRepo.preferences.collectAsState()
+            var searchQuery by remember { mutableStateOf("") }
+
+            ArtemisDesktopTheme {
+                LibraryScreen(
+                    libraryState = libraryState,
+                    devicesState = devicesState,
+                    prefs = prefs,
+                    searchQuery = searchQuery,
+                    searchFocusRequester = searchFocusRequester,
+                    onSearchQueryChange = { searchQuery = it },
+                    onSelectHost = { computerBridge.selectHost(it.uuid) },
+                    onRefreshHost = { computerBridge.refreshApps(it.uuid) },
+                    onPairHost = { host -> modalError = null; pairingHost = host },
+                    onWakeHost = { computerBridge.wakeHost(it.uuid) },
+                    onOpenAddHost = { modalError = null; showAddHostModal = true },
+                    onOpenSettings = { showSettingsModal = true },
+                    onLaunchApp = { app, modeHint, winOverride ->
+                        computerBridge.launchApp(this, app, prefs, modeHint, winOverride)
+                    },
+                    onQuitRunningApp = { computerBridge.quitRunningApp(it.uuid) },
+                    onSetAppOverride = { app, override ->
+                        val key = "${app.hostUuid}:${app.appId}"
+                        prefsRepo.update { current ->
+                            current.copy(appModeOverrides = current.appModeOverrides + (key to override))
+                        }
+                    },
+                    onDismissError = { computerBridge.clearError() }
+                )
+
+                if (showAddHostModal) {
+                    AddHostDialog(
+                        busy = modalBusy,
+                        error = modalError,
+                        onAddHost = { addr ->
+                            modalBusy = true; modalError = null
+                            computerBridge.addManualHost(addr) { res ->
+                                modalBusy = false
+                                when (res) {
+                                    is DesktopResult.Success -> showAddHostModal = false
+                                    is DesktopResult.Failure -> modalError = res.error
+                                }
+                            }
+                        },
+                        onDismiss = { if (!modalBusy) showAddHostModal = false }
+                    )
+                }
+
+                pairingHost?.let { host ->
+                    PairingDialog(
+                        host = host,
+                        busy = modalBusy,
+                        error = modalError,
+                        onPair = { pin, passphrase ->
+                            modalBusy = true; modalError = null
+                            computerBridge.pairHost(host.uuid, pin, passphrase) { res ->
+                                modalBusy = false
+                                when (res) {
+                                    is DesktopResult.Success -> pairingHost = null
+                                    is DesktopResult.Failure -> modalError = res.error
+                                }
+                            }
+                        },
+                        onDismiss = { if (!modalBusy) pairingHost = null }
+                    )
+                }
+
+                if (showSettingsModal) {
+                    SettingsModal(
+                        prefs = prefs,
+                        devices = devicesState,
+                        onUpdatePrefs = { next -> prefsRepo.update { next } },
+                        onResetTabDefaults = { tab -> resetTabToDefaults(tab) },
+                        onDismiss = { showSettingsModal = false }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resetTabToDefaults(tab: SettingsTab) {
+        val def = DesktopPreferences.snapdragonDefaults()
+        prefsRepo.update { cur ->
+            when (tab) {
+                SettingsTab.DISPLAY -> cur.copy(
+                    windowMode = def.windowMode, useVirtualDisplay = def.useVirtualDisplay,
+                    displayPreset = def.displayPreset, preferredRefreshRate = def.preferredRefreshRate,
+                    videoScaleMode = def.videoScaleMode
+                )
+                SettingsTab.INPUT -> cur.copy(
+                    defaultDesktopAppMode = def.defaultDesktopAppMode, defaultGameMode = def.defaultGameMode,
+                    trackpadSensitivity = def.trackpadSensitivity, naturalScroll = def.naturalScroll,
+                    cursorBehavior = def.cursorBehavior, captureSystemKeysInGaming = def.captureSystemKeysInGaming,
+                    gamepadRumbleEnabled = def.gamepadRumbleEnabled, multiControllerEnabled = def.multiControllerEnabled
+                )
+                SettingsTab.VIDEO -> cur.copy(
+                    videoCodec = def.videoCodec, qualcommUllDecoder = def.qualcommUllDecoder,
+                    hdr10BitEnabled = def.hdr10BitEnabled, bitrateMbps = def.bitrateMbps,
+                    audioConfig = def.audioConfig, muteWhenUnfocused = def.muteWhenUnfocused
+                )
+                SettingsTab.REMOTE -> cur.copy(
+                    clipboardSyncEnabled = def.clipboardSyncEnabled,
+                    commandIslandHoverDelayMs = def.commandIslandHoverDelayMs,
+                    showShortcutHintsOnStart = def.showShortcutHintsOnStart
+                )
+                SettingsTab.INTEGRATIONS -> cur.copy(
+                    returnToCallerOnExit = def.returnToCallerOnExit, autoWakeOnDeepLink = def.autoWakeOnDeepLink
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        deviceMonitor.start()
+        computerBridge.bindAndStart()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        computerBridge.resetConnectGuard()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        deviceMonitor.stop()
+        computerBridge.stopAndUnbind()
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent?): Boolean {
+        ev?.let { deviceMonitor.reportInputEvent(it) }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        deviceMonitor.reportInputEvent(event)
+        if (event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_COMMA) {
+            showSettingsModal = true; return true
+        }
+        if (event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_F) {
+            searchFocusRequester.requestFocus(); return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            showSettingsModal = !showSettingsModal; return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_BUTTON_R1) {
+            cycleHost(forward = keyCode == KeyEvent.KEYCODE_BUTTON_R1); return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+            if (closeTopModal()) return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun cycleHost(forward: Boolean) {
+        val st = computerBridge.state.value
+        if (st.hosts.isEmpty()) return
+        val idx = st.hosts.indexOfFirst { it.uuid == st.selectedHostUuid }.coerceAtLeast(0)
+        val nextIdx = if (forward) (idx + 1) % st.hosts.size else (idx - 1 + st.hosts.size) % st.hosts.size
+        computerBridge.selectHost(st.hosts[nextIdx].uuid)
+    }
+
+    private fun closeTopModal(): Boolean = when {
+        showSettingsModal -> { showSettingsModal = false; true }
+        showAddHostModal && !modalBusy -> { showAddHostModal = false; true }
+        pairingHost != null && !modalBusy -> { pairingHost = null; true }
+        else -> false
+    }
+}

@@ -1,0 +1,132 @@
+package dev.tortugas.artemis.desktop.domain
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+enum class VideoCodecPref(val label: String) {
+    AUTO("Auto (AV1 -> HEVC -> H.264)"),
+    AV1("AV1"),
+    HEVC("HEVC (H.265)"),
+    H264("H.264")
+}
+
+@Serializable
+enum class CursorBehavior(val label: String) {
+    HIDE_LOCAL_IN_DESKTOP("Hide Local Cursor Over Stream"),
+    SHOW_LOCAL_IN_DESKTOP("Show Local System Cursor")
+}
+
+@Serializable
+enum class VideoScaleMode(val label: String) {
+    FIT("Fit (Preserve Aspect Ratio)"),
+    FILL("Fill Window")
+}
+
+@Serializable
+enum class AudioChannelConfig(val label: String, val channelCount: Int) {
+    STEREO("Stereo (2.0)", 2),
+    SURROUND_51("Surround (5.1)", 6),
+    SURROUND_71("Surround (7.1)", 8)
+}
+
+@Serializable
+enum class AppModeOverride(val label: String) {
+    AUTO("Auto"),
+    DESKTOP("Desktop Mode"),
+    GAMING("Gaming Mode")
+}
+
+@Serializable
+data class DesktopPreferences(
+    val windowMode: WindowMode = WindowMode.BORDERLESS_FULLSCREEN,
+    val useVirtualDisplay: Boolean = true,
+    val displayPreset: DisplayPreset = DisplayPreset.AUTO_MATCH_DISPLAY,
+    val preferredRefreshRate: Int = 120,
+    val videoScaleMode: VideoScaleMode = VideoScaleMode.FIT,
+    val defaultDesktopAppMode: InputMode = InputMode.DESKTOP_ABSOLUTE,
+    val defaultGameMode: InputMode = InputMode.GAMING_CAPTURED,
+    val trackpadSensitivity: Float = 1.0f,
+    val naturalScroll: Boolean = true,
+    val cursorBehavior: CursorBehavior = CursorBehavior.HIDE_LOCAL_IN_DESKTOP,
+    val captureSystemKeysInGaming: Boolean = true,
+    val gamepadRumbleEnabled: Boolean = true,
+    val multiControllerEnabled: Boolean = true,
+    val videoCodec: VideoCodecPref = VideoCodecPref.AUTO,
+    val qualcommUllDecoder: Boolean = true,
+    val hdr10BitEnabled: Boolean = true,
+    val bitrateMbps: Int = 150,
+    val audioConfig: AudioChannelConfig = AudioChannelConfig.STEREO,
+    val muteWhenUnfocused: Boolean = false,
+    val clipboardSyncEnabled: Boolean = true,
+    val commandIslandHoverDelayMs: Int = 350,
+    val showShortcutHintsOnStart: Boolean = true,
+    val returnToCallerOnExit: Boolean = true,
+    val autoWakeOnDeepLink: Boolean = true,
+    val appModeOverrides: Map<String, AppModeOverride> = emptyMap()
+) {
+    fun resolveInputMode(app: AppEntry, hint: LaunchModeHint = LaunchModeHint.AUTO): InputMode {
+        return when (hint) {
+            LaunchModeHint.DESKTOP -> InputMode.DESKTOP_ABSOLUTE
+            LaunchModeHint.GAMING -> InputMode.GAMING_CAPTURED
+            LaunchModeHint.AUTO -> {
+                val overrideKey = "${app.hostUuid}:${app.appId}"
+                when (appModeOverrides[overrideKey] ?: AppModeOverride.AUTO) {
+                    AppModeOverride.DESKTOP -> InputMode.DESKTOP_ABSOLUTE
+                    AppModeOverride.GAMING -> InputMode.GAMING_CAPTURED
+                    AppModeOverride.AUTO -> {
+                        if (app.isDesktopApp) defaultDesktopAppMode else defaultGameMode
+                    }
+                }
+            }
+        }
+    }
+
+    fun sanitized(): DesktopPreferences = copy(
+        trackpadSensitivity = trackpadSensitivity.coerceIn(0.25f, 3.0f),
+        bitrateMbps = bitrateMbps.coerceIn(10, 300),
+        preferredRefreshRate = when (preferredRefreshRate) {
+            0, 60, 120 -> preferredRefreshRate
+            else -> 120
+        },
+        commandIslandHoverDelayMs = when (commandIslandHoverDelayMs) {
+            200, 350, 500 -> commandIslandHoverDelayMs
+            else -> 350
+        }
+    )
+
+    companion object {
+        fun snapdragonDefaults(): DesktopPreferences = DesktopPreferences()
+    }
+}
+
+object DesktopPreferencesCodec {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        prettyPrint = false
+    }
+
+    fun encode(prefs: DesktopPreferences): String = json.encodeToString(prefs.sanitized())
+
+    fun decode(raw: String): DesktopResult<DesktopPreferences> {
+        if (raw.isBlank()) {
+            return DesktopResult.Failure(
+                DesktopError.Retryable("Saved desktop settings are empty; using Snapdragon X Elite defaults.")
+            )
+        }
+        return try {
+            DesktopResult.Success(json.decodeFromString<DesktopPreferences>(raw).sanitized())
+        } catch (ex: SerializationException) {
+            DesktopResult.Failure(
+                DesktopError.Retryable("Saved desktop settings could not be parsed; using defaults.", ex)
+            )
+        } catch (ex: IllegalArgumentException) {
+            DesktopResult.Failure(
+                DesktopError.Retryable("Saved desktop settings contained invalid values; using defaults.", ex)
+            )
+        }
+    }
+}

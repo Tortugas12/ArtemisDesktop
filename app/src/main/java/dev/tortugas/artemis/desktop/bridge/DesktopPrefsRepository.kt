@@ -1,0 +1,152 @@
+package dev.tortugas.artemis.desktop.bridge
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.hardware.display.DisplayManager
+import androidx.core.content.edit
+import androidx.preference.PreferenceManager
+import android.view.Display
+import dev.tortugas.artemis.desktop.domain.AudioChannelConfig
+import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
+import dev.tortugas.artemis.desktop.domain.DesktopResult
+import dev.tortugas.artemis.desktop.domain.DisplayPreset
+import dev.tortugas.artemis.desktop.domain.VideoCodecPref
+import dev.tortugas.artemis.desktop.domain.VideoScaleMode
+import dev.tortugas.artemis.desktop.domain.WindowMode
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+class DesktopPrefsRepository(private val appContext: Context) {
+    private val store: SharedPreferences =
+        appContext.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+
+    private val _preferences = MutableStateFlow(loadInitial())
+    val preferences: StateFlow<DesktopPreferences> = _preferences.asStateFlow()
+
+    private val _lastLoadError = MutableStateFlow<String?>(null)
+    val lastLoadError: StateFlow<String?> = _lastLoadError.asStateFlow()
+
+    val current: DesktopPreferences
+        get() = _preferences.value
+
+    private fun loadInitial(): DesktopPreferences {
+        val raw = store.getString(KEY_JSON, null)
+        if (raw.isNullOrBlank()) {
+            val defaults = DesktopPreferences.snapdragonDefaults()
+            persist(defaults)
+            syncToLegacyPrefs(appContext, defaults)
+            return defaults
+        }
+        return when (val decoded = DesktopPreferencesCodec.decode(raw)) {
+            is DesktopResult.Success -> {
+                syncToLegacyPrefs(appContext, decoded.value)
+                decoded.value
+            }
+            is DesktopResult.Failure -> {
+                _lastLoadError.value = decoded.error.userMessage
+                DesktopPreferences.snapdragonDefaults()
+            }
+        }
+    }
+
+    fun update(transform: (DesktopPreferences) -> DesktopPreferences): DesktopPreferences {
+        val next = transform(_preferences.value).sanitized()
+        _preferences.value = next
+        persist(next)
+        syncToLegacyPrefs(appContext, next)
+        return next
+    }
+
+    fun resetToSnapdragonDefaults(): DesktopPreferences {
+        val defaults = DesktopPreferences.snapdragonDefaults()
+        _preferences.value = defaults
+        persist(defaults)
+        syncToLegacyPrefs(appContext, defaults)
+        return defaults
+    }
+
+    private fun persist(prefs: DesktopPreferences) {
+        store.edit {
+            putString(KEY_JSON, DesktopPreferencesCodec.encode(prefs))
+        }
+    }
+
+    companion object {
+        private const val PREFS_FILE = "artemis_desktop_prefs"
+        private const val KEY_JSON = "desktop_preferences_v1"
+
+        @Volatile
+        private var instance: DesktopPrefsRepository? = null
+
+        fun getInstance(context: Context): DesktopPrefsRepository {
+            return instance ?: synchronized(this) {
+                instance ?: DesktopPrefsRepository(context.applicationContext).also { instance = it }
+            }
+        }
+
+        fun syncToLegacyPrefs(context: Context, prefs: DesktopPreferences) {
+            val legacy = PreferenceManager.getDefaultSharedPreferences(context)
+            val (width, height) = resolveTargetDimensions(context, prefs.displayPreset)
+            val targetFps = resolveTargetRefreshRate(context, prefs.preferredRefreshRate)
+
+            val videoFormat = when (prefs.videoCodec) {
+                VideoCodecPref.AUTO -> "auto"
+                VideoCodecPref.AV1 -> "forceav1"
+                VideoCodecPref.HEVC -> "forceh265"
+                VideoCodecPref.H264 -> "neverh265"
+            }
+            val audioConfig = when (prefs.audioConfig) {
+                AudioChannelConfig.STEREO -> "2"
+                AudioChannelConfig.SURROUND_51 -> "51"
+                AudioChannelConfig.SURROUND_71 -> "71"
+            }
+            val scaleMode = when (prefs.videoScaleMode) {
+                VideoScaleMode.FIT -> "fit"
+                VideoScaleMode.FILL -> "fill"
+            }
+
+            legacy.edit {
+                putString("list_resolution", "${width}x${height}")
+                putString("list_fps", targetFps.toString())
+                putInt("seekbar_bitrate_kbps", prefs.bitrateMbps * 1000)
+                putString("video_format", videoFormat)
+                putBoolean("checkbox_ultra_low_latency", prefs.qualcommUllDecoder)
+                putBoolean("checkbox_enable_hdr", prefs.hdr10BitEnabled)
+                putBoolean("checkbox_use_virtual_display", prefs.useVirtualDisplay)
+                putString("list_video_scale_mode", scaleMode)
+                putString("list_audio_config", audioConfig)
+                putBoolean("checkbox_full_screen", prefs.windowMode != WindowMode.WINDOWED)
+                putBoolean("checkbox_multi_controller", prefs.multiControllerEnabled)
+                putBoolean("checkbox_enable_rumble", prefs.gamepadRumbleEnabled)
+                putBoolean("checkbox_smart_clipboard_sync", prefs.clipboardSyncEnabled)
+                putBoolean("checkbox_smart_clipboard_sync_toast", false)
+                putBoolean("checkbox_show_onscreen_controls", false)
+                putBoolean("checkbox_enable_floating_button", false)
+                putBoolean("checkbox_show_overlay_zoom_toggle_button", false)
+                putBoolean("checkbox_mouse_nav_buttons", true)
+                putBoolean("checkbox_unlock_fps", targetFps > 60)
+                putBoolean("checkbox_enable_quit_dialog", false)
+            }
+        }
+
+        private fun resolveTargetDimensions(context: Context, preset: DisplayPreset): Pair<Int, Int> {
+            preset.width?.let { w -> preset.height?.let { h -> return w to h } }
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val mode = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.mode
+            return if (mode != null && mode.physicalWidth > 0 && mode.physicalHeight > 0) {
+                mode.physicalWidth to mode.physicalHeight
+            } else {
+                1920 to 1080
+            }
+        }
+
+        private fun resolveTargetRefreshRate(context: Context, preferredHz: Int): Int {
+            if (preferredHz > 0) return preferredHz
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val rate = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.mode?.refreshRate ?: 60f
+            return if (rate >= 100f) 120 else 60
+        }
+    }
+}

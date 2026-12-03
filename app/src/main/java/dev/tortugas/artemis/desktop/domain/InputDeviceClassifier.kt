@@ -1,0 +1,112 @@
+package dev.tortugas.artemis.desktop.domain
+
+object InputSourceFlags {
+    const val SOURCE_KEYBOARD = 0x00000101
+    const val SOURCE_DPAD = 0x00000201
+    const val SOURCE_GAMEPAD = 0x00000401
+    const val SOURCE_TOUCHSCREEN = 0x00001002
+    const val SOURCE_MOUSE = 0x00002002
+    const val SOURCE_MOUSE_RELATIVE = 0x00020002
+    const val SOURCE_TOUCHPAD = 0x00100008
+    const val SOURCE_JOYSTICK = 0x01000010
+}
+
+data class InputDeviceDescriptor(
+    val id: Int,
+    val name: String,
+    val sources: Int,
+    val isExternal: Boolean
+) {
+    val primarySource: ActiveInputSource
+        get() = InputDeviceClassifier.classifySource(sources, isExternal)
+}
+
+object InputDeviceClassifier {
+    fun hasSource(sources: Int, target: Int): Boolean {
+        return (sources and target) == target
+    }
+
+    fun isGamepadSource(sources: Int): Boolean {
+        return hasSource(sources, InputSourceFlags.SOURCE_GAMEPAD) ||
+            hasSource(sources, InputSourceFlags.SOURCE_JOYSTICK)
+    }
+
+    fun isTouchpadSource(sources: Int): Boolean {
+        return hasSource(sources, InputSourceFlags.SOURCE_TOUCHPAD)
+    }
+
+    fun isMouseSource(sources: Int): Boolean {
+        return hasSource(sources, InputSourceFlags.SOURCE_MOUSE) ||
+            hasSource(sources, InputSourceFlags.SOURCE_MOUSE_RELATIVE)
+    }
+
+    fun isKeyboardSource(sources: Int): Boolean {
+        return hasSource(sources, InputSourceFlags.SOURCE_KEYBOARD)
+    }
+
+    fun classifySource(sources: Int, isExternal: Boolean = false): ActiveInputSource {
+        return when {
+            isGamepadSource(sources) -> ActiveInputSource.GAMEPAD
+            isTouchpadSource(sources) -> ActiveInputSource.TRACKPAD
+            isMouseSource(sources) -> ActiveInputSource.MOUSE
+            isKeyboardSource(sources) -> ActiveInputSource.KEYBOARD
+            hasSource(sources, InputSourceFlags.SOURCE_TOUCHSCREEN) -> ActiveInputSource.TOUCH
+            isExternal -> ActiveInputSource.MOUSE
+            else -> ActiveInputSource.TRACKPAD
+        }
+    }
+}
+
+sealed interface TouchpadAction {
+    data object None : TouchpadAction
+    data class RelativeMove(val dx: Float, val dy: Float) : TouchpadAction
+    data class Scroll(val hScroll: Float, val vScroll: Float) : TouchpadAction
+}
+
+class TouchpadCaptureTracker {
+    private var lastPointerCount = 0
+    private var lastX = 0f
+    private var lastY = 0f
+    private var hasLast = false
+
+    fun reset() {
+        lastPointerCount = 0
+        hasLast = false
+    }
+
+    fun onEvent(
+        isDownOrUp: Boolean,
+        pointerCount: Int,
+        centroidX: Float,
+        centroidY: Float,
+        axisRelX: Float,
+        axisRelY: Float,
+        sensitivity: Float,
+        naturalScroll: Boolean
+    ): TouchpadAction {
+        if (isDownOrUp || pointerCount == 0) {
+            reset()
+            return TouchpadAction.None
+        }
+        if (pointerCount != lastPointerCount || !hasLast) {
+            lastPointerCount = pointerCount
+            lastX = centroidX
+            lastY = centroidY
+            hasLast = true
+            return TouchpadAction.None
+        }
+        val dx = if (pointerCount == 1 && (axisRelX != 0f || axisRelY != 0f)) axisRelX else (centroidX - lastX)
+        val dy = if (pointerCount == 1 && (axisRelX != 0f || axisRelY != 0f)) axisRelY else (centroidY - lastY)
+        lastX = centroidX
+        lastY = centroidY
+
+        return when (pointerCount) {
+            1 -> TouchpadAction.RelativeMove(dx * sensitivity, dy * sensitivity)
+            2 -> {
+                val sign = if (naturalScroll) 1f else -1f
+                TouchpadAction.Scroll(hScroll = dx * 0.05f * sign, vScroll = dy * 0.05f * sign)
+            }
+            else -> TouchpadAction.None
+        }
+    }
+}
