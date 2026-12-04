@@ -1,7 +1,6 @@
 package dev.tortugas.artemis.desktop.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,12 +9,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,10 +26,10 @@ import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
 import dev.tortugas.artemis.desktop.bridge.DesktopLibraryState
 import dev.tortugas.artemis.desktop.domain.ActiveInputSource
 import dev.tortugas.artemis.desktop.domain.AppEntry
-import dev.tortugas.artemis.desktop.domain.AppModeOverride
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.HostConnectionState
 import dev.tortugas.artemis.desktop.domain.HostSummary
+import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.LaunchModeHint
 import dev.tortugas.artemis.desktop.domain.WindowMode
 import dev.tortugas.artemis.desktop.ui.components.AmbientHeroBackdrop
@@ -40,16 +37,26 @@ import dev.tortugas.artemis.desktop.ui.components.DesktopEmptyState
 import dev.tortugas.artemis.desktop.ui.components.DesktopErrorBanner
 import dev.tortugas.artemis.desktop.ui.components.FloatingHostRail
 import dev.tortugas.artemis.desktop.ui.components.GamepadGlyphBar
+import dev.tortugas.artemis.desktop.ui.components.LaunchInspectorPanel
 import dev.tortugas.artemis.desktop.ui.components.PosterAppCard
 
 @Composable
 fun LibraryScreen(
-    libraryState: DesktopLibraryState, devicesState: ConnectedDevicesState, prefs: DesktopPreferences,
-    searchQuery: String, searchFocusRequester: FocusRequester, onSearchQueryChange: (String) -> Unit,
-    onSelectHost: (HostSummary) -> Unit, onRefreshHost: (HostSummary) -> Unit, onPairHost: (HostSummary) -> Unit,
-    onWakeHost: (HostSummary) -> Unit, onOpenAddHost: () -> Unit, onOpenSettings: () -> Unit,
-    onLaunchApp: (AppEntry, LaunchModeHint, WindowMode?) -> Unit, onQuitRunningApp: (HostSummary) -> Unit,
-    onSetAppOverride: (AppEntry, AppModeOverride) -> Unit,
+    libraryState: DesktopLibraryState,
+    devicesState: ConnectedDevicesState,
+    prefs: DesktopPreferences,
+    searchQuery: String,
+    searchFocusRequester: FocusRequester,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectHost: (HostSummary) -> Unit,
+    onRefreshHost: (HostSummary) -> Unit,
+    onPairHost: (HostSummary) -> Unit,
+    onWakeHost: (HostSummary) -> Unit,
+    onOpenAddHost: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onLaunchApp: (AppEntry, LaunchModeHint, WindowMode?, Boolean?) -> Unit,
+    onQuitRunningApp: (HostSummary) -> Unit,
+    onSaveAppDefaults: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
     onCycleAppMode: (AppEntry) -> Unit = {},
     onDismissError: () -> Unit
 ) {
@@ -60,10 +67,20 @@ fun LibraryScreen(
     }
     val gamepadActive = devicesState.activeSource == ActiveInputSource.GAMEPAD
     var railExpandedManual by remember { mutableStateOf(true) }
-    var contextMenuApp by remember { mutableStateOf<AppEntry?>(null) }
+    var selectedAppKey by remember(selectedHost?.uuid) { mutableStateOf<String?>(null) }
+
+    val isAppRunning: (AppEntry) -> Boolean = { app ->
+        app.isRunning || (selectedHost != null && selectedHost.runningAppId != 0 && app.appId == selectedHost.runningAppId)
+    }
+    val activeRunningApp = allApps.firstOrNull(isAppRunning)
+    val selectedApp = allApps.firstOrNull { "${it.hostUuid}:${it.appId}" == selectedAppKey }
+        ?: activeRunningApp
+        ?: filteredApps.firstOrNull()
+        ?: allApps.firstOrNull()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val railExpanded = railExpandedManual && maxWidth >= 860.dp && !gamepadActive
+        val showInspector = maxWidth >= 960.dp
         AmbientHeroBackdrop(modifier = Modifier.fillMaxSize())
 
         Row(modifier = Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -76,7 +93,14 @@ fun LibraryScreen(
             Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 LibraryTopToolbar(searchQuery, searchFocusRequester, devicesState, onSearchQueryChange, { selectedHost?.let(onRefreshHost) }, onOpenSettings)
                 libraryState.error?.let { DesktopErrorBanner(it, { selectedHost?.let(onRefreshHost) }, onDismissError) }
-                LibraryHeroStrip(selectedHost, allApps, { onLaunchApp(it, LaunchModeHint.DESKTOP, null) }, { onLaunchApp(it, LaunchModeHint.AUTO, null) }, { selectedHost?.let(onQuitRunningApp) })
+                if (!showInspector) {
+                    LibraryHeroStrip(
+                        selectedHost, allApps,
+                        { onLaunchApp(it, LaunchModeHint.DESKTOP, null, null) },
+                        { onLaunchApp(it, LaunchModeHint.AUTO, null, null) },
+                        { selectedHost?.let(onQuitRunningApp) }
+                    )
+                }
 
                 when {
                     selectedHost == null -> DesktopEmptyState("No Gaming PCs Found Yet", "Scanning LAN/Tailscale, or add your Vibepollo/Apollo host manually.", "Add Host", onOpenAddHost, Modifier.fillMaxWidth())
@@ -85,34 +109,51 @@ fun LibraryScreen(
                     filteredApps.isEmpty() -> DesktopEmptyState("No Matching Apps", "Adjust search or refresh apps from ${selectedHost.name}.", "Refresh Apps", { onRefreshHost(selectedHost) }, Modifier.fillMaxWidth())
                     else -> {
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 210.dp),
+                            columns = GridCells.Adaptive(minSize = 240.dp),
                             contentPadding = PaddingValues(bottom = if (gamepadActive) 56.dp else 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             items(filteredApps, key = { "${it.hostUuid}:${it.appId}" }) { app ->
-                                Box {
-                                    PosterAppCard(
-                                        app = app, resolvedMode = prefs.resolveInputMode(app), gamepadActive = gamepadActive,
-                                        onLaunchDefault = { onLaunchApp(app, LaunchModeHint.AUTO, null) },
-                                        onLaunchDesktop = { onLaunchApp(app, LaunchModeHint.DESKTOP, null) },
-                                        onLaunchWindowed = { onLaunchApp(app, LaunchModeHint.AUTO, WindowMode.WINDOWED) },
-                                        onOpenContextMenu = { contextMenuApp = app },
-                                        onCycleMode = { onCycleAppMode(app) }
-                                    )
-                                    DropdownMenu(expanded = contextMenuApp == app, onDismissRequest = { contextMenuApp = null }) {
-                                        DropdownMenuItem(text = { Text("Launch (Auto Mode)") }, onClick = { contextMenuApp = null; onLaunchApp(app, LaunchModeHint.AUTO, null) })
-                                        DropdownMenuItem(text = { Text("Launch in Desktop Mode") }, onClick = { contextMenuApp = null; onLaunchApp(app, LaunchModeHint.DESKTOP, null) })
-                                        DropdownMenuItem(text = { Text("Launch in Gaming Mode") }, onClick = { contextMenuApp = null; onLaunchApp(app, LaunchModeHint.GAMING, null) })
-                                        DropdownMenuItem(text = { Text("Launch Windowed") }, onClick = { contextMenuApp = null; onLaunchApp(app, LaunchModeHint.AUTO, WindowMode.WINDOWED) })
-                                        DropdownMenuItem(text = { Text("Always Use Desktop Mode") }, onClick = { contextMenuApp = null; onSetAppOverride(app, AppModeOverride.DESKTOP) })
-                                        DropdownMenuItem(text = { Text("Always Use Gaming Mode") }, onClick = { contextMenuApp = null; onSetAppOverride(app, AppModeOverride.GAMING) })
-                                    }
-                                }
+                                val key = "${app.hostUuid}:${app.appId}"
+                                PosterAppCard(
+                                    app = app,
+                                    resolvedMode = prefs.resolveInputMode(app),
+                                    isRunning = isAppRunning(app),
+                                    isSelected = selectedApp != null && "${selectedApp.hostUuid}:${selectedApp.appId}" == key,
+                                    gamepadActive = gamepadActive,
+                                    onSelect = {
+                                        if (showInspector) selectedAppKey = key
+                                        else onLaunchApp(app, LaunchModeHint.AUTO, null, null)
+                                    },
+                                    onLaunchDefault = {
+                                        selectedAppKey = key
+                                        onLaunchApp(app, LaunchModeHint.AUTO, null, null)
+                                    },
+                                    onCycleMode = { onCycleAppMode(app) }
+                                )
                             }
                         }
                     }
                 }
+            }
+
+            if (showInspector) {
+                LaunchInspectorPanel(
+                    selectedApp = selectedApp,
+                    selectedHost = selectedHost,
+                    prefs = prefs,
+                    selectedAppIsRunning = selectedApp?.let(isAppRunning) == true,
+                    anyAppRunningOnHost = activeRunningApp != null,
+                    onLaunch = { app, mode, windowMode, vd ->
+                        val hint = if (mode == InputMode.DESKTOP_ABSOLUTE) LaunchModeHint.DESKTOP else LaunchModeHint.GAMING
+                        onLaunchApp(app, hint, windowMode, vd)
+                    },
+                    onSaveAppDefaults = onSaveAppDefaults,
+                    onQuitRunningApp = { selectedHost?.let(onQuitRunningApp) },
+                    modifier = Modifier.width(310.dp).fillMaxHeight()
+                )
             }
         }
         GamepadGlyphBar(visible = gamepadActive, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))

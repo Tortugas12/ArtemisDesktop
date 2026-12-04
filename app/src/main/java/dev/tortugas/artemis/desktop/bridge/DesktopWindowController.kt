@@ -6,15 +6,17 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.OutcomeReceiver
 import android.view.Display
 import android.view.PointerIcon
 import android.view.View
+import android.view.Window
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import dev.tortugas.artemis.desktop.domain.PointerScaler
 import dev.tortugas.artemis.desktop.domain.WindowMode
-import kotlin.math.abs
 
 data class DisplayProbeResult(
     val width: Int,
@@ -26,10 +28,44 @@ class DesktopWindowController(private val activity: Activity) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingResizeRunnable: Runnable? = null
 
-    fun applyWindowMode(mode: WindowMode) {
+    fun applyWindowMode(
+        mode: WindowMode,
+        fromUserInput: Boolean = false,
+        onStatusMessage: ((String) -> Unit)? = null
+    ) {
         val window = activity.window
         val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val wantFullscreen = mode != WindowMode.WINDOWED
 
+        if (fromUserInput && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val req = if (wantFullscreen) {
+                Activity.FULLSCREEN_MODE_REQUEST_ENTER
+            } else {
+                Activity.FULLSCREEN_MODE_REQUEST_EXIT
+            }
+            activity.requestFullscreenMode(req, object : OutcomeReceiver<Void, Throwable> {
+                override fun onResult(result: Void?) {
+                    activity.runOnUiThread {
+                        applyInsets(window, controller, mode)
+                        onStatusMessage?.invoke(if (wantFullscreen) "Fullscreen Mode" else "Windowed Mode")
+                    }
+                }
+
+                override fun onError(error: Throwable) {
+                    activity.runOnUiThread {
+                        applyInsets(window, controller, mode)
+                        onStatusMessage?.invoke(
+                            if (wantFullscreen) "Fullscreen applied (use window maximize if needed)" else "Windowed Mode"
+                        )
+                    }
+                }
+            })
+        } else {
+            applyInsets(window, controller, mode)
+        }
+    }
+
+    private fun applyInsets(window: Window, controller: WindowInsetsControllerCompat, mode: WindowMode) {
         when (mode) {
             WindowMode.WINDOWED -> {
                 WindowCompat.setDecorFitsSystemWindows(window, true)
@@ -74,14 +110,13 @@ class DesktopWindowController(private val activity: Activity) {
             onSuggestResize(null)
             return
         }
-        val deltaW = abs(newWidth - streamWidth)
-        val deltaH = abs(newHeight - streamHeight)
-        if (deltaW <= RESIZE_THRESHOLD_PX && deltaH <= RESIZE_THRESHOLD_PX) {
+        if (!PointerScaler.shouldTriggerAutoResize(newWidth, newHeight, streamWidth, streamHeight)) {
             onSuggestResize(null)
             return
         }
+        val targetResolution = PointerScaler.computeEvenWindowResolution(newWidth, newHeight)
         val runnable = Runnable {
-            onSuggestResize(newWidth to newHeight)
+            onSuggestResize(targetResolution)
         }
         pendingResizeRunnable = runnable
         mainHandler.postDelayed(runnable, RESIZE_DEBOUNCE_MS)
@@ -93,8 +128,7 @@ class DesktopWindowController(private val activity: Activity) {
     }
 
     companion object {
-        private const val RESIZE_DEBOUNCE_MS = 400L
-        private const val RESIZE_THRESHOLD_PX = 64
+        private const val RESIZE_DEBOUNCE_MS = 550L
 
         fun detectBestDisplayMode(context: Context): DisplayProbeResult {
             val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager

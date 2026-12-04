@@ -3,7 +3,9 @@ package dev.tortugas.artemis.desktop.bridge
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Handler
+import android.os.Build
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -63,12 +65,17 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     private var pointerInsideOverlay = false
     private var hoverShowRunnable: Runnable? = null
     private var autoHideRunnable: Runnable? = null
+    private var statusBannerRunnable: Runnable? = null
+    private var attachTimestampMs = 0L
+    private var lastRequestedResize: Pair<Int, Int>? = null
 
     private val _hudState = MutableStateFlow(SessionHudState())
     val hudState: StateFlow<SessionHudState> = _hudState.asStateFlow()
 
     fun attach(container: StreamContainer, connection: NvConnection?, translator: KeyboardTranslator?, http: NvHTTP?) {
         httpConn = http
+        attachTimestampMs = SystemClock.elapsedRealtime()
+        lastRequestedResize = null
         val prefs = prefsRepo.current
         val initialInputMode = parseEnumExtra(EXTRA_DESKTOP_MODE, InputMode.DESKTOP_ABSOLUTE)
         val initialWindowMode = parseEnumExtra(EXTRA_WINDOW_MODE, prefs.windowMode)
@@ -80,9 +87,11 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
             appName = game.intent.getStringExtra(Game.EXTRA_APP_NAME) ?: "Stream",
             inputMode = initialInputMode,
             windowMode = initialWindowMode,
-            serverCommands = cmds,
-            statusBanner = if (prefs.showShortcutHintsOnStart) "Ctrl+Alt+Shift+M Mode • Ctrl+Alt+Shift+X Island" else null
+            serverCommands = cmds
         )
+        if (prefs.showShortcutHintsOnStart) {
+            showStatusToast("Ctrl+Alt+Shift+M Mode • Ctrl+Alt+Shift+X Island", 3000L)
+        }
 
         hardwareMonitor.start()
         scope.launch {
@@ -101,8 +110,22 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         ).also { it.applyMode(initialInputMode, prefs) }
 
         container.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
-            windowController.onSurfaceSizeChanged(r - l, b - t, game.streamWidth, game.streamHeight, _hudState.value.windowMode) {
-                _hudState.value = _hudState.value.copy(resizePromptSize = it)
+            if (SystemClock.elapsedRealtime() - attachTimestampMs < 1500L) return@addOnLayoutChangeListener
+            windowController.onSurfaceSizeChanged(r - l, b - t, game.streamWidth, game.streamHeight, _hudState.value.windowMode) { suggested ->
+                if (suggested == null) {
+                    _hudState.value = _hudState.value.copy(resizePromptSize = null)
+                    return@onSurfaceSizeChanged
+                }
+                if (suggested == lastRequestedResize) return@onSurfaceSizeChanged
+                val (targetW, targetH) = suggested
+                if (prefsRepo.current.autoResizeOnWindowChange) {
+                    lastRequestedResize = suggested
+                    DesktopPrefsRepository.saveWindowResolutionForNextLaunch(game, targetW, targetH)
+                    showStatusToast("Adjusting display to ${targetW}x${targetH}…", 1200L)
+                    game.reconnectForDesktopResize()
+                } else {
+                    _hudState.value = _hudState.value.copy(resizePromptSize = suggested)
+                }
             }
         }
         attachNonFocusableOverlay()
@@ -149,6 +172,8 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     fun detach() {
         hoverShowRunnable?.let { mainHandler.removeCallbacks(it) }
         autoHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        statusBannerRunnable?.let { mainHandler.removeCallbacks(it) }
+        statusBannerRunnable = null
         hardwareMonitor.stop(); windowController.destroy(); scope.cancel(); overlayView = null
     }
 
@@ -190,21 +215,38 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         mainHandler.postDelayed(runnable, 2500L)
     }
 
+    private fun showStatusToast(message: String, durationMs: Long = 1800L) {
+        statusBannerRunnable?.let { mainHandler.removeCallbacks(it) }
+        _hudState.value = _hudState.value.copy(statusBanner = message)
+        val runnable = Runnable {
+            _hudState.value = _hudState.value.copy(statusBanner = null)
+            statusBannerRunnable = null
+        }
+        statusBannerRunnable = runnable
+        mainHandler.postDelayed(runnable, durationMs)
+    }
+
     override fun onToggleInputMode() {
         val next = if (_hudState.value.inputMode == InputMode.DESKTOP_ABSOLUTE) InputMode.GAMING_CAPTURED else InputMode.DESKTOP_ABSOLUTE
         inputController?.applyMode(next, prefsRepo.current)
         _hudState.value = _hudState.value.copy(inputMode = next)
+        showStatusToast(if (next == InputMode.DESKTOP_ABSOLUTE) "Desktop Mode" else "Gaming Mode")
     }
 
     override fun onToggleWindowMode() {
         val next = if (_hudState.value.windowMode == WindowMode.WINDOWED) WindowMode.BORDERLESS_FULLSCREEN else WindowMode.WINDOWED
-        windowController.applyWindowMode(next)
         _hudState.value = _hudState.value.copy(windowMode = next)
+        windowController.applyWindowMode(next, fromUserInput = true) { showStatusToast(it) }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            showStatusToast(if (next == WindowMode.WINDOWED) "Windowed Mode" else "Fullscreen Mode")
+        }
     }
 
     override fun onToggleInputGrab() {
         val c = inputController ?: return
-        c.applyMode(c.inputMode, prefsRepo.current, grabOverride = !c.isGrabbed)
+        val nextGrab = !c.isGrabbed
+        c.applyMode(c.inputMode, prefsRepo.current, grabOverride = nextGrab)
+        showStatusToast(if (nextGrab) "Pointer Captured" else "Pointer Released")
     }
 
     override fun onToggleStatsHud() { _hudState.value = _hudState.value.copy(statsHudVisible = !_hudState.value.statsHudVisible) }
@@ -225,11 +267,10 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
 
     override fun onAcceptResizeToWindow(width: Int, height: Int) {
         val (savedW, savedH) = DesktopPrefsRepository.saveWindowResolutionForNextLaunch(game, width, height)
-        prefsRepo.update { it.copy(windowMode = WindowMode.WINDOWED) }
-        _hudState.value = _hudState.value.copy(
-            resizePromptSize = null,
-            statusBanner = "Saved ${savedW}x${savedH} for next stream launch."
-        )
+        lastRequestedResize = savedW to savedH
+        _hudState.value = _hudState.value.copy(resizePromptSize = null)
+        showStatusToast("Adjusting display to ${savedW}x${savedH}…", 1200L)
+        game.reconnectForDesktopResize()
     }
 
     override fun onDismissResizePrompt() { _hudState.value = _hudState.value.copy(resizePromptSize = null) }

@@ -52,7 +52,8 @@ class ComputerServiceBridge(
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
     private val prewarmCrypto: (Context) -> Unit = { ctx ->
         AndroidCryptoProvider(ctx.applicationContext).getClientCertificate()
-    }
+    },
+    private val createStartIntent: (Activity, NvApp, ComputerDetails, ComputerManagerService.ComputerManagerBinder, Boolean) -> Intent = ServerHelper::createStartIntent
 ) {
     private val rawDetails = linkedMapOf<String, ComputerDetails>()
     private val isConnecting = AtomicBoolean(false)
@@ -137,6 +138,13 @@ class ComputerServiceBridge(
 
     fun selectHost(uuid: String) {
         _state.value = _state.value.copy(selectedHostUuid = uuid, error = null)
+        refreshApps(uuid)
+    }
+
+    fun refreshSelectedHostState() {
+        val uuid = _state.value.selectedHostUuid ?: return
+        val cmBinder = binder ?: return
+        cmBinder.invalidateStateForComputer(uuid)
         refreshApps(uuid)
     }
 
@@ -251,9 +259,12 @@ class ComputerServiceBridge(
         return try {
             DesktopPrefsRepository.syncToLegacyPrefs(activity, prefs)
             val nvApp = NvApp(app.name, app.appUuid, app.appId, app.isHdrSupported)
-            val intent = ServerHelper.createStartIntent(activity, nvApp, details, cmBinder, virtualDisplayOverride ?: prefs.useVirtualDisplay)
+            val resolvedWindow = prefs.resolveWindowMode(app, windowOverride)
+            val resolvedVd = prefs.resolveVirtualDisplay(app, virtualDisplayOverride)
+            val intent = createStartIntent(activity, nvApp, details, cmBinder, resolvedVd)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             intent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, prefs.resolveInputMode(app, modeOverride).name)
-            intent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, (windowOverride ?: prefs.windowMode).name)
+            intent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, resolvedWindow.name)
             if (!returnPackage.isNullOrBlank()) intent.putExtra(DesktopSessionHost.EXTRA_RETURN_PACKAGE, returnPackage)
             _state.value = _state.value.copy(lastSessionHostUuid = app.hostUuid, lastSessionAppId = app.appId)
             activity.startActivity(intent)
@@ -274,12 +285,9 @@ class ComputerServiceBridge(
             try {
                 updatedApps[details.uuid] = NvHTTP.getAppListByReader(StringReader(details.rawAppList)).map { nv ->
                     AppEntry(
-                        appId = nv.appId,
-                        name = nv.appName,
-                        hostUuid = details.uuid,
+                        nv.appId, nv.appName, details.uuid,
                         isRunning = details.runningGameId == nv.appId,
-                        isHdrSupported = nv.isHdrSupported,
-                        appUuid = nv.appUUID?.takeIf { it.isNotBlank() }
+                        isHdrSupported = nv.isHdrSupported, appUuid = nv.appUUID?.takeIf { it.isNotBlank() }
                     )
                 }
             } catch (ex: Exception) {

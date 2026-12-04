@@ -1,0 +1,285 @@
+package dev.tortugas.artemis.desktop.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.tortugas.artemis.desktop.domain.AppEntry
+import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.HostSummary
+import dev.tortugas.artemis.desktop.domain.InputMode
+import dev.tortugas.artemis.desktop.domain.WindowMode
+import dev.tortugas.artemis.desktop.ui.theme.NocturneColors
+import dev.tortugas.artemis.desktop.ui.theme.nocturneGlass
+
+@Composable
+fun LaunchInspectorPanel(
+    selectedApp: AppEntry?,
+    selectedHost: HostSummary?,
+    prefs: DesktopPreferences,
+    selectedAppIsRunning: Boolean,
+    anyAppRunningOnHost: Boolean,
+    onLaunch: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
+    onSaveAppDefaults: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
+    onQuitRunningApp: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .nocturneGlass(RoundedCornerShape(18.dp), containerColor = NocturneColors.GlassSurface)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        if (selectedApp == null) {
+            Text("Launch Inspector", style = MaterialTheme.typography.labelLarge, color = NocturneColors.TextMuted)
+            Spacer(modifier = Modifier.weight(1f))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(DesktopIcons.Monitor, contentDescription = null, tint = NocturneColors.TextMuted, modifier = Modifier.size(36.dp))
+                Text("Select an app", style = MaterialTheme.typography.titleMedium, color = NocturneColors.TextPrimary)
+                Text(
+                    "Choose an app to customize input capture, window mode, and Virtual Display.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NocturneColors.TextSecondary
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            return@Column
+        }
+
+        val resolvedInput = prefs.resolveInputMode(selectedApp)
+        val resolvedWindow = prefs.resolveWindowMode(selectedApp)
+        val resolvedVd = prefs.resolveVirtualDisplay(selectedApp)
+
+        var draftInput by remember(selectedApp.hostUuid, selectedApp.appId, resolvedInput) { mutableStateOf(resolvedInput) }
+        var draftWindow by remember(selectedApp.hostUuid, selectedApp.appId, resolvedWindow) { mutableStateOf(resolvedWindow) }
+        var draftVd by remember(selectedApp.hostUuid, selectedApp.appId, resolvedVd) { mutableStateOf(resolvedVd) }
+        var saveAsDefault by remember(selectedApp.hostUuid, selectedApp.appId) { mutableStateOf(false) }
+
+        val accent = if (draftInput == InputMode.DESKTOP_ABSOLUTE) NocturneColors.AccentDesktop else NocturneColors.AccentGaming
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Launch Inspector", style = MaterialTheme.typography.labelMedium, color = NocturneColors.TextMuted)
+            Text(
+                selectedApp.name,
+                style = MaterialTheme.typography.titleLarge,
+                color = NocturneColors.TextPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (selectedAppIsRunning && selectedHost != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(NocturneColors.StatusOnline.copy(alpha = 0.14f))
+                        .border(1.dp, NocturneColors.StatusOnline.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(NocturneColors.StatusOnline))
+                    Text("Active on ${selectedHost.name}", style = MaterialTheme.typography.labelMedium, color = NocturneColors.StatusOnline)
+                }
+            }
+        }
+
+        InspectorSegmentedRow(
+            label = "Input Mode",
+            leftLabel = "Desktop",
+            rightLabel = "Gaming",
+            leftSelected = draftInput == InputMode.DESKTOP_ABSOLUTE,
+            leftAccent = NocturneColors.AccentDesktop,
+            rightAccent = NocturneColors.AccentGaming,
+            onSelectLeft = {
+                draftInput = InputMode.DESKTOP_ABSOLUTE
+                if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
+            },
+            onSelectRight = {
+                draftInput = InputMode.GAMING_CAPTURED
+                if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
+            }
+        )
+
+        InspectorSegmentedRow(
+            label = "Window",
+            leftLabel = "New Window",
+            rightLabel = "Fullscreen",
+            leftSelected = draftWindow == WindowMode.WINDOWED,
+            leftAccent = NocturneColors.AccentDesktop,
+            rightAccent = NocturneColors.AccentDesktop,
+            onSelectLeft = {
+                draftWindow = WindowMode.WINDOWED
+                if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
+            },
+            onSelectRight = {
+                draftWindow = WindowMode.BORDERLESS_FULLSCREEN
+                if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
+            }
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text("Virtual Display", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
+                Text("Auto-matches window resolution", style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextSecondary)
+            }
+            Switch(
+                checked = draftVd,
+                onCheckedChange = {
+                    draftVd = it
+                    if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
+                }
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable {
+                    val next = !saveAsDefault
+                    saveAsDefault = next
+                    if (next) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
+                }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Checkbox(
+                checked = saveAsDefault,
+                onCheckedChange = { next ->
+                    saveAsDefault = next
+                    if (next) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
+                },
+                colors = CheckboxDefaults.colors(checkedColor = accent)
+            )
+            Text("Save as default for this app", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextPrimary)
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val primaryText = if (selectedAppIsRunning) "Resume ${selectedApp.name}" else "Launch ${selectedApp.name}"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.22f))
+                    .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                    .clickable {
+                        if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
+                        onLaunch(selectedApp, draftInput, draftWindow, draftVd)
+                    }
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(DesktopIcons.Play, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(primaryText, style = MaterialTheme.typography.titleSmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            if (anyAppRunningOnHost) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(NocturneColors.Danger.copy(alpha = 0.12f))
+                        .border(1.dp, NocturneColors.Danger.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .clickable(onClick = onQuitRunningApp)
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(DesktopIcons.Power, contentDescription = null, tint = NocturneColors.Danger, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Quit Active Session", style = MaterialTheme.typography.labelLarge, color = NocturneColors.Danger)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InspectorSegmentedRow(
+    label: String,
+    leftLabel: String,
+    rightLabel: String,
+    leftSelected: Boolean,
+    leftAccent: Color,
+    rightAccent: Color,
+    onSelectLeft: () -> Unit,
+    onSelectRight: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(NocturneColors.CardSurface)
+                .border(1.dp, NocturneColors.HairlineBorder, RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            SegmentOption(leftLabel, leftSelected, leftAccent, onSelectLeft, Modifier.weight(1f))
+            SegmentOption(rightLabel, !leftSelected, rightAccent, onSelectRight, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SegmentOption(label: String, selected: Boolean, accent: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) accent.copy(alpha = 0.2f) else Color.Transparent)
+            .border(1.dp, if (selected) accent.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) accent else NocturneColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

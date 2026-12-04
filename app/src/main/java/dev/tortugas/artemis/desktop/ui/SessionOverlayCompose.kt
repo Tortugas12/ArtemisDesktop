@@ -83,6 +83,24 @@ fun SessionOverlayRoot(
                 StatsHudOverlay(hud)
             }
 
+            AnimatedVisibility(
+                visible = !hud.statusBanner.isNullOrBlank(),
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (hud.resizePromptSize != null) 78.dp else 24.dp)
+            ) {
+                Text(
+                    text = hud.statusBanner.orEmpty(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NocturneColors.TextPrimary,
+                    modifier = Modifier
+                        .nocturneGlass(RoundedCornerShape(20.dp), containerColor = NocturneColors.IslandGlass)
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                )
+            }
+
             hud.resizePromptSize?.let { (w, h) ->
                 Row(
                     modifier = Modifier

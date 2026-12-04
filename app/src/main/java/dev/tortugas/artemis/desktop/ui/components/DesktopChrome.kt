@@ -1,13 +1,14 @@
 package dev.tortugas.artemis.desktop.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -92,57 +94,96 @@ fun AmbientHeroBackdrop(modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterAppCard(
-    app: AppEntry, resolvedMode: InputMode, gamepadActive: Boolean,
-    onLaunchDefault: () -> Unit, onLaunchDesktop: () -> Unit, onLaunchWindowed: () -> Unit, onOpenContextMenu: () -> Unit,
+    app: AppEntry,
+    resolvedMode: InputMode,
+    isRunning: Boolean,
+    isSelected: Boolean,
+    gamepadActive: Boolean,
+    onSelect: () -> Unit,
+    onLaunchDefault: () -> Unit,
     modifier: Modifier = Modifier,
     onCycleMode: () -> Unit = {}
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val focused by interactionSource.collectIsFocusedAsState()
-    val highlighted = hovered || focused
-    val scale by animateFloatAsState(if (highlighted) 1.035f else 1f, spring(stiffness = Spring.StiffnessMediumLow), label = "cardScale")
+    val highlighted = hovered || focused || isSelected
+    val scale by animateFloatAsState(if (hovered || focused) 1.025f else 1f, spring(stiffness = Spring.StiffnessMediumLow), label = "cardScale")
     val accent = if (resolvedMode == InputMode.DESKTOP_ABSOLUTE) NocturneColors.AccentDesktop else NocturneColors.AccentGaming
     val borderColor = when {
         focused && gamepadActive -> NocturneColors.AccentGaming
-        highlighted -> accent.copy(alpha = 0.8f)
+        isSelected -> accent
+        hovered -> accent.copy(alpha = 0.7f)
         else -> NocturneColors.HairlineBorder
     }
 
     Column(
-        modifier = modifier.scale(scale).clip(RoundedCornerShape(14.dp))
+        modifier = modifier
+            .height(188.dp)
+            .scale(scale)
+            .clip(RoundedCornerShape(16.dp))
             .background(if (highlighted) NocturneColors.CardSurfaceFocused else NocturneColors.CardSurface)
-            .border(if (highlighted) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
-            .hoverable(interactionSource).focusable(interactionSource = interactionSource)
+            .border(if (isSelected || focused) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+            .hoverable(interactionSource)
+            .focusable(interactionSource = interactionSource)
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type == KeyEventType.KeyDown && keyEvent.nativeKeyEvent.repeatCount == 0) {
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         android.view.KeyEvent.KEYCODE_BUTTON_X -> { onCycleMode(); true }
-                        android.view.KeyEvent.KEYCODE_BUTTON_Y -> { onOpenContextMenu(); true }
+                        android.view.KeyEvent.KEYCODE_BUTTON_A, android.view.KeyEvent.KEYCODE_ENTER -> { onLaunchDefault(); true }
                         else -> false
                     }
                 } else false
             }
-            .onSecondaryClick(onOpenContextMenu).clickable(onClick = onLaunchDefault).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .onSecondaryClick(onSelect)
+            .combinedClickable(onClick = onSelect, onDoubleClick = onLaunchDefault)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            QuickActionPill(if (resolvedMode == InputMode.DESKTOP_ABSOLUTE) "Desktop" else "Gaming", accent, onClick = onLaunchDefault)
-            if (app.isRunning) QuickActionPill("Running", NocturneColors.StatusOnline, onClick = onLaunchDefault)
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(app.name, style = MaterialTheme.typography.titleMedium, color = NocturneColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        AnimatedVisibility(visible = hovered && !gamepadActive) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                QuickActionPill("Launch", accent, onClick = onLaunchDefault)
-                QuickActionPill("Desktop", NocturneColors.AccentDesktop, onClick = onLaunchDesktop)
-                QuickActionPill("Windowed", NocturneColors.TextSecondary, onClick = onLaunchWindowed)
-                Spacer(modifier = Modifier.weight(1f))
-                Icon(DesktopIcons.More, contentDescription = "Options", tint = NocturneColors.TextSecondary, modifier = Modifier.size(20.dp).clickable(onClick = onOpenContextMenu))
+            QuickActionPill(if (resolvedMode == InputMode.DESKTOP_ABSOLUTE) "Desktop" else "Gaming", accent, onClick = onSelect)
+            if (isRunning) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(NocturneColors.StatusOnline.copy(alpha = 0.16f))
+                        .border(1.dp, NocturneColors.StatusOnline.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(NocturneColors.StatusOnline))
+                    Text("Running", style = MaterialTheme.typography.labelMedium, color = NocturneColors.StatusOnline)
+                }
             }
         }
+
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.22f), Color.Transparent)), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (app.isDesktopApp) DesktopIcons.Monitor else DesktopIcons.Gamepad,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(44.dp)
+                )
+            }
+        }
+
+        Text(
+            text = app.name,
+            style = MaterialTheme.typography.titleMedium,
+            color = NocturneColors.TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

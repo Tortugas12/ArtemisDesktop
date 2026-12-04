@@ -3378,6 +3378,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean onGenericMotionEvent(MotionEvent event) {
+        if (desktopSessionHost != null && desktopSessionHost.onGenericMotion(event)) return true;
         return handleMotionEvent(null, event) || super.onGenericMotionEvent(event);
 
     }
@@ -3962,6 +3963,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     public void disconnectForDesktop(boolean quitHostApp) { quitOnStop = quitHostApp; finish(); }
+    public void reconnectForDesktopResize() { quitOnStop = false; recreate(); }
     public int getStreamWidth() { return displayWidth; }
     public int getStreamHeight() { return displayHeight; }
 

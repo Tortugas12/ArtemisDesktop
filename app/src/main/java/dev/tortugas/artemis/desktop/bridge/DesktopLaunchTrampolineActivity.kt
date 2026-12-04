@@ -118,6 +118,7 @@ class DesktopLaunchTrampolineActivity : Activity() {
                         cmBinder,
                         withVd
                     )
+                    startIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startIntent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, resolvedMode.name)
                     startIntent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, resolvedWindow.name)
                     req.returnPackage?.let {

@@ -54,6 +54,9 @@ fun DisplaySettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences)
         SettingSwitchRow("Use Vibepollo / Apollo Virtual Display", "Matches laptop or external monitor DPI and refresh rate automatically", prefs.useVirtualDisplay) {
             onUpdate(prefs.copy(useVirtualDisplay = it))
         }
+        SettingSwitchRow("Auto-adjust resolution on window resize", "Resizes Virtual Display to match window pixels after dragging", prefs.autoResizeOnWindowChange) {
+            onUpdate(prefs.copy(autoResizeOnWindowChange = it))
+        }
         SettingChipGroup("Resolution / DPI Preset", DisplayPreset.entries, prefs.displayPreset, { it.label }) {
             onUpdate(prefs.copy(displayPreset = it))
         }
@@ -82,7 +85,7 @@ fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, 
 
         Column {
             Text("Trackpad & Mouse Sensitivity: ${"%.2f".format(prefs.trackpadSensitivity)}x", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
-            Slider(value = prefs.trackpadSensitivity, onValueChange = { onUpdate(prefs.copy(trackpadSensitivity = it)) }, valueRange = 0.5f..2.5f)
+            Slider(value = prefs.trackpadSensitivity.coerceIn(0.15f, 2.5f), onValueChange = { onUpdate(prefs.copy(trackpadSensitivity = it)) }, valueRange = 0.15f..2.5f)
         }
         SettingSwitchRow("Natural Trackpad Scrolling", "Two-finger scroll follows content direction", prefs.naturalScroll) {
             onUpdate(prefs.copy(naturalScroll = it))

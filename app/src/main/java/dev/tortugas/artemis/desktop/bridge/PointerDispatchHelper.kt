@@ -6,6 +6,7 @@ import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.input.MouseButtonPacket
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
+import dev.tortugas.artemis.desktop.domain.PointerScaler
 import dev.tortugas.artemis.desktop.domain.TouchpadAction
 import dev.tortugas.artemis.desktop.domain.TouchpadCaptureTracker
 
@@ -18,7 +19,8 @@ internal class PointerDispatchHelper {
         lastButtonState = 0
     }
 
-    fun dispatchCaptured(connection: NvConnection, event: MotionEvent, prefs: DesktopPreferences) {
+    fun dispatchCaptured(connection: NvConnection, event: MotionEvent, prefs: DesktopPreferences, displayDensity: Float) {
+        val effectiveSensitivity = PointerScaler.scaleRelativeDelta(1f, displayDensity, prefs.trackpadSensitivity)
         val isTouchpad = InputDeviceClassifier.isTouchpadSource(event.source) ||
             (event.source and InputDevice.SOURCE_CLASS_POSITION) != 0
         if (isTouchpad) {
@@ -32,7 +34,7 @@ internal class PointerDispatchHelper {
             when (val tp = touchpadTracker.onEvent(
                 isDownOrUp, count, cx, cy,
                 event.getAxisValue(MotionEvent.AXIS_RELATIVE_X), event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y),
-                prefs.trackpadSensitivity, prefs.naturalScroll
+                effectiveSensitivity, prefs.naturalScroll
             )) {
                 is TouchpadAction.RelativeMove -> {
                     val dx = tp.dx.toInt().toShort(); val dy = tp.dy.toInt().toShort()
@@ -47,8 +49,8 @@ internal class PointerDispatchHelper {
         } else {
             val relX = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X).let { if (it != 0f) it else event.x }
             val relY = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).let { if (it != 0f) it else event.y }
-            val dx = (relX * prefs.trackpadSensitivity).toInt().toShort()
-            val dy = (relY * prefs.trackpadSensitivity).toInt().toShort()
+            val dx = (relX * effectiveSensitivity).toInt().toShort()
+            val dy = (relY * effectiveSensitivity).toInt().toShort()
             if (dx.toInt() != 0 || dy.toInt() != 0) connection.sendMouseMove(dx, dy)
             dispatchScrollAxes(connection, event)
         }

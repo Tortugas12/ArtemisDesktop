@@ -1,10 +1,14 @@
 package dev.tortugas.artemis.desktop
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import com.limelight.computers.ComputerManagerListener
 import com.limelight.computers.ComputerManagerService
 import com.limelight.nvstream.http.ComputerDetails
 import dev.tortugas.artemis.desktop.bridge.ComputerServiceBridge
+import dev.tortugas.artemis.desktop.bridge.DesktopSessionHost
+import dev.tortugas.artemis.desktop.domain.AppEntry
 import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
 import dev.tortugas.artemis.desktop.domain.DesktopResult
 import dev.tortugas.artemis.desktop.domain.InputMode
@@ -30,7 +34,9 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @Config(sdk = [33])
@@ -207,6 +213,66 @@ class DesktopBridgeTests {
         Mockito.verify(mockBinder, Mockito.times(2)).startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
         assertTrue(bridge.state.value.isScanning)
         assertFalse(callbackInvoked)
+        bridge.stopAndUnbind()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `computerServiceBridge launchApp adds FLAG_ACTIVITY_NEW_TASK and refreshSelectedHostState invalidates selected host`() = runTest {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val mockBinder = Mockito.mock(ComputerManagerService.ComputerManagerBinder::class.java)
+        val details = ComputerDetails().apply {
+            uuid = "host-1"
+            name = "Vibepollo PC"
+            pairState = com.limelight.nvstream.http.PairingManager.PairState.PAIRED
+            activeAddress = ComputerDetails.AddressTuple("192.168.1.50", 47989)
+            httpsPort = 47984
+        }
+        Mockito.`when`(mockBinder.uniqueId).thenReturn("0123456789abcdef")
+        Mockito.`when`(mockBinder.getComputer("host-1")).thenReturn(details)
+
+        var capturedVd: Boolean? = null
+        val bridge = ComputerServiceBridge(
+            context = activity,
+            scope = this,
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+            prewarmCrypto = { },
+            createStartIntent = { act, _, _, _, vd ->
+                capturedVd = vd
+                Intent(act, com.limelight.Game::class.java)
+            }
+        )
+
+        // Safe no-op before binding / host selection
+        bridge.refreshSelectedHostState()
+        Mockito.verify(mockBinder, Mockito.never()).invalidateStateForComputer(ArgumentMatchers.anyString())
+
+        bridge.bindAndStart()
+        bridge.onServiceBinderConnected(mockBinder)
+        advanceUntilIdle()
+
+        bridge.selectHost("host-1")
+        bridge.refreshSelectedHostState()
+        Mockito.verify(mockBinder, Mockito.times(1)).invalidateStateForComputer("host-1")
+
+        val app = AppEntry(appId = 101, name = "Desktop", hostUuid = "host-1")
+        val prefs = DesktopPreferences().withAppDefaults(
+            app = app,
+            inputMode = InputMode.DESKTOP_ABSOLUTE,
+            targetWindowMode = WindowMode.WINDOWED,
+            virtualDisplay = true
+        )
+        val res = bridge.launchApp(activity, app, prefs)
+        assertTrue(res is DesktopResult.Success)
+
+        val launched = Shadows.shadowOf(activity).nextStartedActivity
+        assertEquals(true, capturedVd)
+        assertTrue((launched.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+        assertEquals(InputMode.DESKTOP_ABSOLUTE.name, launched.getStringExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE))
+        assertEquals(WindowMode.WINDOWED.name, launched.getStringExtra(DesktopSessionHost.EXTRA_WINDOW_MODE))
+
         bridge.stopAndUnbind()
     }
 }

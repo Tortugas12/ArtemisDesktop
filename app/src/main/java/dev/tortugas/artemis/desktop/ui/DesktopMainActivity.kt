@@ -1,6 +1,7 @@
 package dev.tortugas.artemis.desktop.ui
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
@@ -36,6 +37,7 @@ class DesktopMainActivity : ComponentActivity() {
     private var modalBusy by mutableStateOf(false)
     private var modalError by mutableStateOf<DesktopError?>(null)
     private val searchFocusRequester = FocusRequester()
+    private var lastHostRefreshMs = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,14 +69,13 @@ class DesktopMainActivity : ComponentActivity() {
                     onWakeHost = { computerBridge.wakeHost(it.uuid) },
                     onOpenAddHost = { modalError = null; showAddHostModal = true },
                     onOpenSettings = { showSettingsModal = true },
-                    onLaunchApp = { app, modeHint, winOverride ->
-                        computerBridge.launchApp(this, app, prefs, modeHint, winOverride)
+                    onLaunchApp = { app, modeHint, winOverride, vdOverride ->
+                        computerBridge.launchApp(this, app, prefs, modeHint, winOverride, virtualDisplayOverride = vdOverride)
                     },
                     onQuitRunningApp = { computerBridge.quitRunningApp(it.uuid) },
-                    onSetAppOverride = { app, override ->
-                        val key = "${app.hostUuid}:${app.appId}"
+                    onSaveAppDefaults = { app, inputMode, targetWindowMode, virtualDisplay ->
                         prefsRepo.update { current ->
-                            current.copy(appModeOverrides = current.appModeOverrides + (key to override))
+                            current.withAppDefaults(app, inputMode, targetWindowMode, virtualDisplay)
                         }
                     },
                     onCycleAppMode = { app -> prefsRepo.update { it.cycleAppModeOverride(app) } },
@@ -139,7 +140,8 @@ class DesktopMainActivity : ComponentActivity() {
                 SettingsTab.DISPLAY -> cur.copy(
                     windowMode = def.windowMode, useVirtualDisplay = def.useVirtualDisplay,
                     displayPreset = def.displayPreset, preferredRefreshRate = def.preferredRefreshRate,
-                    videoScaleMode = def.videoScaleMode
+                    videoScaleMode = def.videoScaleMode,
+                    autoResizeOnWindowChange = def.autoResizeOnWindowChange
                 )
                 SettingsTab.INPUT -> cur.copy(
                     defaultDesktopAppMode = def.defaultDesktopAppMode, defaultGameMode = def.defaultGameMode,
@@ -173,6 +175,19 @@ class DesktopMainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         computerBridge.resetConnectGuard()
+        maybeRefreshSelectedHostState()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) maybeRefreshSelectedHostState()
+    }
+
+    private fun maybeRefreshSelectedHostState() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHostRefreshMs < 1000L) return
+        lastHostRefreshMs = now
+        computerBridge.refreshSelectedHostState()
     }
 
     override fun onStop() {

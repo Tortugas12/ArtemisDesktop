@@ -65,7 +65,10 @@ data class DesktopPreferences(
     val showShortcutHintsOnStart: Boolean = true,
     val returnToCallerOnExit: Boolean = true,
     val autoWakeOnDeepLink: Boolean = true,
-    val appModeOverrides: Map<String, AppModeOverride> = emptyMap()
+    val appModeOverrides: Map<String, AppModeOverride> = emptyMap(),
+    val autoResizeOnWindowChange: Boolean = true,
+    val appWindowOverrides: Map<String, WindowMode> = emptyMap(),
+    val appVdOverrides: Map<String, Boolean> = emptyMap()
 ) {
     fun resolveInputMode(app: AppEntry, hint: LaunchModeHint = LaunchModeHint.AUTO): InputMode {
         return when (hint) {
@@ -99,8 +102,33 @@ data class DesktopPreferences(
         return copy(appModeOverrides = updated)
     }
 
+    fun resolveWindowMode(app: AppEntry, override: WindowMode? = null): WindowMode {
+        if (override != null) return override
+        return appWindowOverrides["${app.hostUuid}:${app.appId}"] ?: windowMode
+    }
+
+    fun resolveVirtualDisplay(app: AppEntry, override: Boolean? = null): Boolean {
+        if (override != null) return override
+        return appVdOverrides["${app.hostUuid}:${app.appId}"] ?: useVirtualDisplay
+    }
+
+    fun withAppDefaults(
+        app: AppEntry,
+        inputMode: InputMode,
+        targetWindowMode: WindowMode,
+        virtualDisplay: Boolean
+    ): DesktopPreferences {
+        val key = "${app.hostUuid}:${app.appId}"
+        val modeOverride = if (inputMode == InputMode.DESKTOP_ABSOLUTE) AppModeOverride.DESKTOP else AppModeOverride.GAMING
+        return copy(
+            appModeOverrides = appModeOverrides + (key to modeOverride),
+            appWindowOverrides = appWindowOverrides + (key to targetWindowMode),
+            appVdOverrides = appVdOverrides + (key to virtualDisplay)
+        )
+    }
+
     fun sanitized(): DesktopPreferences = copy(
-        trackpadSensitivity = trackpadSensitivity.coerceIn(0.25f, 3.0f),
+        trackpadSensitivity = trackpadSensitivity.coerceIn(0.15f, 3.0f),
         bitrateMbps = bitrateMbps.coerceIn(10, 300),
         preferredRefreshRate = when (preferredRefreshRate) {
             0, 60, 120 -> preferredRefreshRate

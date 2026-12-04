@@ -16,6 +16,7 @@ import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.InputSourceFlags
 import dev.tortugas.artemis.desktop.domain.LaunchModeHint
 import dev.tortugas.artemis.desktop.domain.ModifierState
+import dev.tortugas.artemis.desktop.domain.PointerScaler
 import dev.tortugas.artemis.desktop.domain.ShortcutChordDetector
 import dev.tortugas.artemis.desktop.domain.TouchpadAction
 import dev.tortugas.artemis.desktop.domain.TouchpadCaptureTracker
@@ -295,5 +296,47 @@ class DesktopDomainTests {
 
         val step3 = step2.cycleAppModeOverride(app)
         assertFalse(step3.appModeOverrides.containsKey(key))
+    }
+
+    @Test
+    fun `pointer scaler normalizes by density and clamps even window resolutions`() {
+        assertEquals(5.0f, PointerScaler.scaleRelativeDelta(20f, 2.0f, 0.5f), 0.0001f)
+        assertEquals(20.0f, PointerScaler.scaleRelativeDelta(20f, 0.5f, 1.0f), 0.0001f)
+
+        assertEquals(1920 to 1080, PointerScaler.computeEvenWindowResolution(1921, 1081))
+        assertEquals(640 to 360, PointerScaler.computeEvenWindowResolution(300, 200))
+
+        assertFalse(PointerScaler.shouldTriggerAutoResize(1920, 1080, 1920, 1080))
+        assertFalse(PointerScaler.shouldTriggerAutoResize(1952, 1112, 1920, 1080))
+        assertTrue(PointerScaler.shouldTriggerAutoResize(1954, 1080, 1920, 1080))
+        assertFalse(PointerScaler.shouldTriggerAutoResize(0, 1080, 1920, 1080))
+    }
+
+    @Test
+    fun `preferences resolve per-app defaults and decode rev_01 JSON without new fields`() {
+        val rev01Json = """{"windowMode":"WINDOWED","trackpadSensitivity":0.18,"bitrateMbps":120}"""
+        val decoded = DesktopPreferencesCodec.decode(rev01Json)
+        assertTrue(decoded is DesktopResult.Success)
+        val prefs = (decoded as DesktopResult.Success).value
+        assertTrue(prefs.autoResizeOnWindowChange)
+        assertTrue(prefs.appWindowOverrides.isEmpty())
+        assertTrue(prefs.appVdOverrides.isEmpty())
+        assertEquals(0.18f, prefs.trackpadSensitivity, 0.0001f)
+
+        val app = AppEntry(appId = 10, name = "Cyberpunk", hostUuid = "h-1")
+        assertEquals(WindowMode.WINDOWED, prefs.resolveWindowMode(app))
+        assertTrue(prefs.resolveVirtualDisplay(app))
+
+        val updated = prefs.withAppDefaults(
+            app = app,
+            inputMode = InputMode.DESKTOP_ABSOLUTE,
+            targetWindowMode = WindowMode.BORDERLESS_FULLSCREEN,
+            virtualDisplay = false
+        )
+        assertEquals(InputMode.DESKTOP_ABSOLUTE, updated.resolveInputMode(app))
+        assertEquals(WindowMode.BORDERLESS_FULLSCREEN, updated.resolveWindowMode(app))
+        assertFalse(updated.resolveVirtualDisplay(app))
+        assertEquals(WindowMode.WINDOWED, updated.resolveWindowMode(app, override = WindowMode.WINDOWED))
+        assertTrue(updated.resolveVirtualDisplay(app, override = true))
     }
 }

@@ -59,7 +59,7 @@ class DesktopInputController(
     }
 
     private fun updateCaptureAndCursor(prefs: DesktopPreferences) {
-        val shouldCapture = !overlayOpen && inputMode == InputMode.GAMING_CAPTURED && isGrabbed
+        val shouldCapture = !overlayOpen && isGrabbed
         if (shouldCapture) {
             streamContainer.requestPointerCapture()
             windowController.applyCursorVisibility(streamContainer, hideLocalCursor = true)
@@ -79,7 +79,7 @@ class DesktopInputController(
         if (InputDeviceClassifier.isGamepadSource(src)) { onGamepadActivity(); return false }
         val isPointer = (src and InputDevice.SOURCE_CLASS_POINTER) != 0 || (src and InputDevice.SOURCE_CLASS_POSITION) != 0 || src == InputDevice.SOURCE_MOUSE_RELATIVE
         if (!isPointer) return false
-        if (inputMode == InputMode.GAMING_CAPTURED && isGrabbed && !overlayOpen) return true
+        if (isGrabbed && !overlayOpen) return true
 
         updateTopCenterHover(event)
         val connection = conn ?: return true
@@ -101,9 +101,9 @@ class DesktopInputController(
 
     fun handleCapturedPointer(event: MotionEvent, prefs: DesktopPreferences): Boolean {
         hardwareMonitor.reportInputEvent(event)
-        if (overlayOpen || inputMode != InputMode.GAMING_CAPTURED) return false
+        if (overlayOpen || !isGrabbed) return false
         val connection = conn ?: return true
-        pointerHelper.dispatchCaptured(connection, event, prefs)
+        pointerHelper.dispatchCaptured(connection, event, prefs, game.resources.displayMetrics.density)
         return true
     }
 
@@ -114,7 +114,11 @@ class DesktopInputController(
         }
         val isDown = event.action == KeyEvent.ACTION_DOWN
         val mods = ModifierState(event.isCtrlPressed, event.isAltPressed, event.isShiftPressed)
-        ShortcutChordDetector.detect(isDown, event.repeatCount, event.keyCode, mods)?.let { onShortcutAction(it); return true }
+        ShortcutChordDetector.detect(isDown, event.repeatCount, event.keyCode, mods)?.let { action ->
+            conn?.let(::flushHostModifiers)
+            onShortcutAction(action)
+            return true
+        }
         val src = event.source
         if ((src == InputDevice.SOURCE_MOUSE || src == InputDevice.SOURCE_MOUSE_RELATIVE) && event.keyCode == KeyEvent.KEYCODE_BACK) return true
         if (overlayOpen) return false
@@ -159,5 +163,19 @@ class DesktopInputController(
         if (event.isAltPressed) mod = mod or KeyboardPacket.MODIFIER_ALT.toInt()
         if (event.isMetaPressed) mod = mod or KeyboardPacket.MODIFIER_META.toInt()
         return mod.toByte()
+    }
+
+    private fun flushHostModifiers(connection: NvConnection) {
+        for (vk in MODIFIER_VKS) {
+            connection.sendKeyboardInput(vk, KeyboardPacket.KEY_UP, 0.toByte(), 0.toByte())
+        }
+    }
+
+    companion object {
+        private val MODIFIER_VKS = shortArrayOf(
+            0xA0.toShort(), 0xA1.toShort(),
+            0xA2.toShort(), 0xA3.toShort(),
+            0xA4.toShort(), 0xA5.toShort()
+        )
     }
 }

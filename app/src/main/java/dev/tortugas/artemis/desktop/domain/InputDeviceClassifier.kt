@@ -110,3 +110,33 @@ class TouchpadCaptureTracker {
         }
     }
 }
+
+object PointerScaler {
+    const val MIN_WIDTH = 640
+    const val MIN_HEIGHT = 360
+    const val DEFAULT_RESIZE_THRESHOLD_PX = 32
+
+    fun scaleRelativeDelta(rawDelta: Float, displayDensity: Float, sensitivity: Float): Float {
+        val safeDensity = displayDensity.coerceAtLeast(1f)
+        return (rawDelta / safeDensity) * sensitivity
+    }
+
+    fun computeEvenWindowResolution(width: Int, height: Int): Pair<Int, Int> {
+        val evenW = (width and 1.inv()).coerceAtLeast(MIN_WIDTH)
+        val evenH = (height and 1.inv()).coerceAtLeast(MIN_HEIGHT)
+        return evenW to evenH
+    }
+
+    fun shouldTriggerAutoResize(
+        windowW: Int,
+        windowH: Int,
+        streamW: Int,
+        streamH: Int,
+        thresholdPx: Int = DEFAULT_RESIZE_THRESHOLD_PX
+    ): Boolean {
+        if (windowW <= 0 || windowH <= 0 || streamW <= 0 || streamH <= 0) return false
+        val (targetW, targetH) = computeEvenWindowResolution(windowW, windowH)
+        return kotlin.math.abs(targetW - streamW) > thresholdPx ||
+            kotlin.math.abs(targetH - streamH) > thresholdPx
+    }
+}
