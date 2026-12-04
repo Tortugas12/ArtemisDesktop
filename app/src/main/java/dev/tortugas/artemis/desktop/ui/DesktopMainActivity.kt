@@ -18,6 +18,7 @@ import androidx.preference.PreferenceManager
 import com.limelight.LimeLog
 import com.limelight.R
 import dev.tortugas.artemis.desktop.bridge.ComputerServiceBridge
+import dev.tortugas.artemis.desktop.bridge.DesktopLogBuffer
 import dev.tortugas.artemis.desktop.bridge.DesktopPrefsRepository
 import dev.tortugas.artemis.desktop.bridge.HardwareDeviceMonitor
 import dev.tortugas.artemis.desktop.domain.DesktopError
@@ -32,6 +33,8 @@ class DesktopMainActivity : ComponentActivity() {
     private lateinit var computerBridge: ComputerServiceBridge
 
     private var showSettingsModal by mutableStateOf(false)
+    private var showDiagnosticsModal by mutableStateOf(false)
+    private var showLogsModal by mutableStateOf(false)
     private var showAddHostModal by mutableStateOf(false)
     private var pairingHost by mutableStateOf<HostSummary?>(null)
     private var modalBusy by mutableStateOf(false)
@@ -41,6 +44,7 @@ class DesktopMainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DesktopLogBuffer.install()
         PreferenceManager.setDefaultValues(this, R.xml.preferences, false)
         prefsRepo = DesktopPrefsRepository.getInstance(this)
         deviceMonitor = HardwareDeviceMonitor(this)
@@ -53,7 +57,7 @@ class DesktopMainActivity : ComponentActivity() {
             var searchQuery by remember { mutableStateOf("") }
 
             ArtemisDesktopTheme {
-                BackHandler(enabled = showSettingsModal || showAddHostModal || pairingHost != null) {
+                BackHandler(enabled = showSettingsModal || showDiagnosticsModal || showLogsModal || showAddHostModal || pairingHost != null) {
                     closeTopModal()
                 }
                 LibraryScreen(
@@ -69,6 +73,8 @@ class DesktopMainActivity : ComponentActivity() {
                     onWakeHost = { computerBridge.wakeHost(it.uuid) },
                     onOpenAddHost = { modalError = null; showAddHostModal = true },
                     onOpenSettings = { showSettingsModal = true },
+                    onOpenDiagnostics = { showDiagnosticsModal = true },
+                    onOpenLogs = { showLogsModal = true },
                     onLaunchApp = { app, modeHint, winOverride, vdOverride ->
                         computerBridge.launchApp(this, app, prefs, modeHint, winOverride, virtualDisplayOverride = vdOverride)
                     },
@@ -120,6 +126,13 @@ class DesktopMainActivity : ComponentActivity() {
                     )
                 }
 
+                if (showDiagnosticsModal) {
+                    val selectedHost = libraryState.hosts.firstOrNull { it.uuid == libraryState.selectedHostUuid }
+                    DiagnosticsModal(selectedHost = selectedHost, prefs = prefs, devicesState = devicesState, onDismiss = { showDiagnosticsModal = false })
+                }
+                if (showLogsModal) {
+                    LogsModal(onDismiss = { showLogsModal = false })
+                }
                 if (showSettingsModal) {
                     SettingsModal(
                         prefs = prefs,
@@ -207,7 +220,7 @@ class DesktopMainActivity : ComponentActivity() {
             showSettingsModal = true; return true
         }
         if (event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_F) {
-            if (!showSettingsModal && !showAddHostModal && pairingHost == null) {
+            if (!showSettingsModal && !showDiagnosticsModal && !showLogsModal && !showAddHostModal && pairingHost == null) {
                 try {
                     searchFocusRequester.requestFocus()
                 } catch (ex: IllegalStateException) {
@@ -237,6 +250,8 @@ class DesktopMainActivity : ComponentActivity() {
     }
 
     private fun closeTopModal(): Boolean = when {
+        showLogsModal -> { showLogsModal = false; true }
+        showDiagnosticsModal -> { showDiagnosticsModal = false; true }
         showSettingsModal -> { showSettingsModal = false; true }
         showAddHostModal && !modalBusy -> { showAddHostModal = false; true }
         pairingHost != null -> { computerBridge.cancelPairing(); modalBusy = false; modalError = null; pairingHost = null; true }

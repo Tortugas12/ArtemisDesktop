@@ -45,6 +45,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.domain.AppEntry
@@ -113,20 +115,20 @@ fun PosterAppCard(
     val highlighted = hovered || focused || isSelected
     val scale by animateFloatAsState(if (hovered || focused) 1.025f else 1f, spring(stiffness = Spring.StiffnessMediumLow), label = "cardScale")
     val accent = if (resolvedMode == InputMode.DESKTOP_ABSOLUTE) NocturneColors.AccentDesktop else NocturneColors.AccentGaming
-    val borderColor = when {
-        focused && gamepadActive -> NocturneColors.AccentGaming
-        isSelected -> accent
-        hovered -> accent.copy(alpha = 0.7f)
-        else -> NocturneColors.HairlineBorder
+    val borderBrush = when {
+        isSelected -> Brush.linearGradient(listOf(NocturneColors.CardBorderGlowStart, NocturneColors.CardBorderGlowEnd))
+        focused && gamepadActive -> Brush.linearGradient(listOf(NocturneColors.AccentGaming, NocturneColors.AccentGaming))
+        hovered -> Brush.linearGradient(listOf(accent.copy(alpha = 0.7f), accent.copy(alpha = 0.7f)))
+        else -> Brush.linearGradient(listOf(NocturneColors.HairlineBorder, NocturneColors.HairlineBorder))
     }
 
     Column(
         modifier = modifier
-            .height(188.dp)
+            .height(272.dp)
             .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(if (highlighted) NocturneColors.CardSurfaceFocused else NocturneColors.CardSurface)
-            .border(if (isSelected || focused) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+            .border(if (isSelected || focused) 2.dp else 1.dp, borderBrush, RoundedCornerShape(18.dp))
             .hoverable(interactionSource)
             .focusable(interactionSource = interactionSource)
             .onPreviewKeyEvent { keyEvent ->
@@ -140,15 +142,23 @@ fun PosterAppCard(
             }
             .onSecondaryClick(onSelect)
             .combinedClickable(onClick = onSelect, onDoubleClick = onLaunchDefault)
-            .padding(16.dp),
+            .padding(18.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            QuickActionPill(if (resolvedMode == InputMode.DESKTOP_ABSOLUTE) "Desktop" else "Gaming", accent, onClick = onSelect)
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(accent)
+                    .clickable(onClick = onCycleMode).padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    if (resolvedMode == InputMode.DESKTOP_ABSOLUTE) "Desktop" else "Gaming",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = NocturneColors.CanvasInk
+                )
+            }
             if (isRunning) {
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .background(NocturneColors.StatusOnline.copy(alpha = 0.16f))
                         .border(1.dp, NocturneColors.StatusOnline.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -164,15 +174,15 @@ fun PosterAppCard(
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(
                 modifier = Modifier
-                    .size(68.dp)
-                    .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.22f), Color.Transparent)), CircleShape),
+                    .size(132.dp)
+                    .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent)), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (app.isDesktopApp) DesktopIcons.Monitor else DesktopIcons.Gamepad,
+                    imageVector = AppArtworkIcons.resolveAppArtwork(app.name, resolvedMode == InputMode.DESKTOP_ABSOLUTE),
                     contentDescription = null,
                     tint = accent,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(76.dp)
                 )
             }
         }
@@ -181,8 +191,10 @@ fun PosterAppCard(
             text = app.name,
             style = MaterialTheme.typography.titleMedium,
             color = NocturneColors.TextPrimary,
+            textAlign = TextAlign.Center,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

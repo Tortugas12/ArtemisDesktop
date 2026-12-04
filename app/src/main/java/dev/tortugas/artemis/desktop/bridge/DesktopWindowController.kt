@@ -31,7 +31,7 @@ class DesktopWindowController(private val activity: Activity) {
     fun applyWindowMode(
         mode: WindowMode,
         fromUserInput: Boolean = false,
-        onStatusMessage: ((String) -> Unit)? = null
+        onResult: ((enteredFullscreen: Boolean, statusMessage: String?) -> Unit)? = null
     ) {
         val window = activity.window
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -47,21 +47,22 @@ class DesktopWindowController(private val activity: Activity) {
                 override fun onResult(result: Void?) {
                     activity.runOnUiThread {
                         applyInsets(window, controller, mode)
-                        onStatusMessage?.invoke(if (wantFullscreen) "Fullscreen Mode" else "Windowed Mode")
+                        onResult?.invoke(wantFullscreen, if (wantFullscreen) "Fullscreen Mode" else "Windowed Mode")
                     }
                 }
 
                 override fun onError(error: Throwable) {
                     activity.runOnUiThread {
-                        applyInsets(window, controller, mode)
-                        onStatusMessage?.invoke(
-                            if (wantFullscreen) "Fullscreen applied (use window maximize if needed)" else "Windowed Mode"
-                        )
+                        val actualFullscreen = !activity.isInMultiWindowMode
+                        applyInsets(window, controller, if (actualFullscreen) mode else WindowMode.WINDOWED)
+                        val msg = if (wantFullscreen && !actualFullscreen) null else if (wantFullscreen) "Fullscreen Mode" else "Windowed Mode"
+                        onResult?.invoke(actualFullscreen, msg)
                     }
                 }
             })
         } else {
             applyInsets(window, controller, mode)
+            onResult?.invoke(!activity.isInMultiWindowMode, null)
         }
     }
 

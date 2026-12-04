@@ -221,6 +221,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private float lastAbsTouchDownX, lastAbsTouchDownY;
 
     private boolean quitOnStop = false;
+    private boolean reconnectingForDesktopResize = false;
     private boolean isHidingOverlays;
     private boolean floatingButtonShown;
     private boolean overlayToggleZoomButtonShown;
@@ -1698,11 +1699,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // that case here too.
         if (isInMultiWindowMode) {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            decoderRenderer.notifyVideoBackground();
+            if (decoderRenderer != null) decoderRenderer.notifyVideoBackground();
         }
         else {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            decoderRenderer.notifyVideoForeground();
+            if (decoderRenderer != null) decoderRenderer.notifyVideoForeground();
+        }
+        if (desktopSessionHost != null) {
+            desktopSessionHost.onMultiWindowModeChanged(isInMultiWindowMode);
+            if (isInMultiWindowMode) return;
         }
 
         // Correct the system UI visibility flags
@@ -1867,7 +1872,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         }
 
-        finish();
+        if (!reconnectingForDesktopResize && !isChangingConfigurations()) {
+            finish();
+        }
     }
 
     public static String formatCurrentTime(long currentTimeMillis) {
@@ -1877,6 +1884,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     private void setInputGrabState(boolean grab) {
+        if (desktopSessionHost != null) {
+            if (!grab && inputCaptureProvider != null) {
+                inputCaptureProvider.disableCapture();
+            }
+            return;
+        }
         // Grab/ungrab the mouse cursor
         if (grab) {
             inputCaptureProvider.enableCapture();
@@ -3715,7 +3728,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 timerHandler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        setInputGrabState(true);
+                        if (desktopSessionHost != null) {
+                            desktopSessionHost.onConnectionStarted();
+                        } else {
+                            setInputGrabState(true);
+                        }
                     }
                 }, 500);
 
@@ -3963,7 +3980,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     public void disconnectForDesktop(boolean quitHostApp) { quitOnStop = quitHostApp; finish(); }
-    public void reconnectForDesktopResize() { quitOnStop = false; recreate(); }
+    public void reconnectForDesktopResize() { reconnectingForDesktopResize = true; quitOnStop = false; recreate(); }
     public int getStreamWidth() { return displayWidth; }
     public int getStreamHeight() { return displayHeight; }
 

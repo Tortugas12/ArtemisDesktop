@@ -54,6 +54,8 @@ fun LibraryScreen(
     onWakeHost: (HostSummary) -> Unit,
     onOpenAddHost: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onOpenLogs: () -> Unit,
     onLaunchApp: (AppEntry, LaunchModeHint, WindowMode?, Boolean?) -> Unit,
     onQuitRunningApp: (HostSummary) -> Unit,
     onSaveAppDefaults: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
@@ -81,6 +83,7 @@ fun LibraryScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val railExpanded = railExpandedManual && maxWidth >= 860.dp && !gamepadActive
         val showInspector = maxWidth >= 960.dp
+        val gridColumns = when { maxWidth >= 1000.dp -> 3; maxWidth >= 680.dp -> 2; else -> 1 }
         AmbientHeroBackdrop(modifier = Modifier.fillMaxSize())
 
         Row(modifier = Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -88,10 +91,11 @@ fun LibraryScreen(
                 hosts = libraryState.hosts, selectedHostUuid = libraryState.selectedHostUuid, expanded = railExpanded,
                 onSelectHost = onSelectHost, onPairHost = onPairHost, onWakeHost = onWakeHost,
                 onAddHost = onOpenAddHost, onToggleExpand = { railExpandedManual = !railExpandedManual },
+                onOpenSettings = onOpenSettings, onOpenDiagnostics = onOpenDiagnostics, onOpenLogs = onOpenLogs,
                 modifier = Modifier.fillMaxHeight()
             )
             Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                LibraryTopToolbar(searchQuery, searchFocusRequester, devicesState, onSearchQueryChange, { selectedHost?.let(onRefreshHost) }, onOpenSettings)
+                LibraryTopToolbar(searchQuery, searchFocusRequester, devicesState, onSearchQueryChange, { selectedHost?.let(onRefreshHost) })
                 libraryState.error?.let { DesktopErrorBanner(it, { selectedHost?.let(onRefreshHost) }, onDismissError) }
                 if (!showInspector) {
                     LibraryHeroStrip(
@@ -109,10 +113,10 @@ fun LibraryScreen(
                     filteredApps.isEmpty() -> DesktopEmptyState("No Matching Apps", "Adjust search or refresh apps from ${selectedHost.name}.", "Refresh Apps", { onRefreshHost(selectedHost) }, Modifier.fillMaxWidth())
                     else -> {
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 240.dp),
+                            columns = GridCells.Fixed(gridColumns),
                             contentPadding = PaddingValues(bottom = if (gamepadActive) 56.dp else 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             items(filteredApps, key = { "${it.hostUuid}:${it.appId}" }) { app ->
@@ -146,13 +150,14 @@ fun LibraryScreen(
                     prefs = prefs,
                     selectedAppIsRunning = selectedApp?.let(isAppRunning) == true,
                     anyAppRunningOnHost = activeRunningApp != null,
+                    isQuittingSession = libraryState.isQuittingSession,
                     onLaunch = { app, mode, windowMode, vd ->
                         val hint = if (mode == InputMode.DESKTOP_ABSOLUTE) LaunchModeHint.DESKTOP else LaunchModeHint.GAMING
                         onLaunchApp(app, hint, windowMode, vd)
                     },
                     onSaveAppDefaults = onSaveAppDefaults,
                     onQuitRunningApp = { selectedHost?.let(onQuitRunningApp) },
-                    modifier = Modifier.width(310.dp).fillMaxHeight()
+                    modifier = Modifier.width(348.dp).fillMaxHeight()
                 )
             }
         }

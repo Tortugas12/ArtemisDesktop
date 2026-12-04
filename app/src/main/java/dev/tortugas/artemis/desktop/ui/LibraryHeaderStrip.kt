@@ -36,32 +36,36 @@ import dev.tortugas.artemis.desktop.ui.theme.nocturneGlass
 @Composable
 fun LibraryTopToolbar(
     searchQuery: String, searchFocusRequester: FocusRequester, devicesState: ConnectedDevicesState,
-    onSearchChange: (String) -> Unit, onRefresh: () -> Unit, onOpenSettings: () -> Unit
+    onSearchChange: (String) -> Unit, onRefresh: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().nocturneGlass(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(DesktopIcons.Search, contentDescription = "Search", tint = NocturneColors.TextMuted, modifier = Modifier.size(18.dp))
-        Box(modifier = Modifier.weight(1f)) {
-            if (searchQuery.isEmpty()) Text("Search apps or games (Ctrl+F)...", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextMuted)
-            BasicTextField(
-                value = searchQuery, onValueChange = onSearchChange, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = NocturneColors.TextPrimary),
-                cursorBrush = SolidColor(NocturneColors.AccentDesktop),
-                modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester)
-            )
+        Row(
+            modifier = Modifier.weight(1f).nocturneGlass(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(DesktopIcons.Search, contentDescription = "Search", tint = NocturneColors.TextMuted, modifier = Modifier.size(18.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (searchQuery.isEmpty()) Text("Search apps or games (Ctrl+F)", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextMuted)
+                BasicTextField(
+                    value = searchQuery, onValueChange = onSearchChange, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = NocturneColors.TextPrimary),
+                    cursorBrush = SolidColor(NocturneColors.AccentDesktop),
+                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester)
+                )
+            }
         }
         DeviceStatusPills(devicesState)
         ToolbarIconButton(DesktopIcons.Refresh, "Refresh", onRefresh)
-        ToolbarIconButton(DesktopIcons.Settings, "Settings (Ctrl+,)", onOpenSettings)
     }
 }
 
 @Composable
 private fun ToolbarIconButton(icon: ImageVector, desc: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(NocturneColors.CardSurface)
+        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(NocturneColors.CardSurface)
             .border(1.dp, NocturneColors.HairlineBorder, RoundedCornerShape(10.dp)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

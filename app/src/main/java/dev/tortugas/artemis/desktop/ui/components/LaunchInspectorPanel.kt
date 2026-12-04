@@ -28,7 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.domain.AppEntry
@@ -46,6 +48,7 @@ fun LaunchInspectorPanel(
     prefs: DesktopPreferences,
     selectedAppIsRunning: Boolean,
     anyAppRunningOnHost: Boolean,
+    isQuittingSession: Boolean = false,
     onLaunch: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
     onSaveAppDefaults: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
     onQuitRunningApp: () -> Unit,
@@ -54,8 +57,8 @@ fun LaunchInspectorPanel(
     Column(
         modifier = modifier
             .nocturneGlass(RoundedCornerShape(18.dp), containerColor = NocturneColors.GlassSurface)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         if (selectedApp == null) {
             Text("Launch Inspector", style = MaterialTheme.typography.labelLarge, color = NocturneColors.TextMuted)
@@ -156,13 +159,16 @@ fun LaunchInspectorPanel(
                 Text("Virtual Display", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
                 Text("Auto-matches window resolution", style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextSecondary)
             }
-            Switch(
-                checked = draftVd,
-                onCheckedChange = {
-                    draftVd = it
-                    if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
-                }
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (draftVd) "On" else "Off", style = MaterialTheme.typography.labelLarge, color = if (draftVd) NocturneColors.AccentDesktop else NocturneColors.TextMuted)
+                Switch(
+                    checked = draftVd,
+                    onCheckedChange = {
+                        draftVd = it
+                        if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
+                    }
+                )
+            }
         }
 
         Row(
@@ -193,42 +199,36 @@ fun LaunchInspectorPanel(
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val primaryText = if (selectedAppIsRunning) "Resume ${selectedApp.name}" else "Launch ${selectedApp.name}"
+            val ctaBrush = if (draftInput == InputMode.DESKTOP_ABSOLUTE) {
+                Brush.horizontalGradient(listOf(NocturneColors.AccentDesktop, NocturneColors.AccentDesktopBright))
+            } else {
+                Brush.horizontalGradient(listOf(NocturneColors.AccentGaming, NocturneColors.AccentGamingBright))
+            }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = 0.22f))
-                    .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                modifier = Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(ctaBrush)
                     .clickable {
                         if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
                         onLaunch(selectedApp, draftInput, draftWindow, draftVd)
                     }
                     .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(DesktopIcons.Play, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                Icon(DesktopIcons.Play, contentDescription = null, tint = NocturneColors.CanvasInk, modifier = Modifier.size(17.dp))
                 Spacer(modifier = Modifier.size(8.dp))
-                Text(primaryText, style = MaterialTheme.typography.titleSmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(primaryText, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = NocturneColors.CanvasInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             if (anyAppRunningOnHost) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(NocturneColors.Danger.copy(alpha = 0.12f))
-                        .border(1.dp, NocturneColors.Danger.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                        .clickable(onClick = onQuitRunningApp)
-                        .padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp))
+                        .background(NocturneColors.CardSurface)
+                        .border(1.dp, NocturneColors.Danger.copy(alpha = if (isQuittingSession) 0.25f else 0.45f), RoundedCornerShape(12.dp))
+                        .clickable(enabled = !isQuittingSession, onClick = onQuitRunningApp).padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(DesktopIcons.Power, contentDescription = null, tint = NocturneColors.Danger, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.size(8.dp))
-                    Text("Quit Active Session", style = MaterialTheme.typography.labelLarge, color = NocturneColors.Danger)
+                    Text(if (isQuittingSession) "Quitting Session…" else "Quit Active Session", style = MaterialTheme.typography.labelLarge, color = NocturneColors.Danger)
                 }
             }
         }
@@ -271,7 +271,7 @@ private fun SegmentOption(label: String, selected: Boolean, accent: Color, onCli
             .background(if (selected) accent.copy(alpha = 0.2f) else Color.Transparent)
             .border(1.dp, if (selected) accent.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(9.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

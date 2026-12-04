@@ -22,7 +22,10 @@ import org.mockito.Mockito
 import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import dev.tortugas.artemis.desktop.bridge.ApolloClipboardBridge
+import com.limelight.LimeLog
+import dev.tortugas.artemis.desktop.bridge.DesktopLogBuffer
 import dev.tortugas.artemis.desktop.bridge.DesktopPrefsRepository
+import dev.tortugas.artemis.desktop.domain.DesktopError
 import dev.tortugas.artemis.desktop.domain.AudioChannelConfig
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DisplayPreset
@@ -274,5 +277,95 @@ class DesktopBridgeTests {
         assertEquals(WindowMode.WINDOWED.name, launched.getStringExtra(DesktopSessionHost.EXTRA_WINDOW_MODE))
 
         bridge.stopAndUnbind()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `computerServiceBridge quitRunningApp clears running state on success and surfaces error on failure`() = runTest {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val mockBinder = Mockito.mock(ComputerManagerService.ComputerManagerBinder::class.java)
+        val details = ComputerDetails().apply {
+            uuid = "host-1"
+            name = "Vibepollo PC"
+            pairState = com.limelight.nvstream.http.PairingManager.PairState.PAIRED
+            state = ComputerDetails.State.ONLINE
+            activeAddress = ComputerDetails.AddressTuple("192.168.1.50", 47989)
+            httpsPort = 47984
+            runningGameId = 101
+            rawAppList = "<root status_code=\"200\"><App><ID>101</ID><AppTitle>Desktop</AppTitle></App></root>"
+        }
+        Mockito.`when`(mockBinder.uniqueId).thenReturn("0123456789abcdef")
+        Mockito.`when`(mockBinder.getComputer("host-1")).thenReturn(details)
+
+        var shouldFail = false
+        val bridge = ComputerServiceBridge(
+            context = activity,
+            scope = this,
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+            prewarmCrypto = { },
+            quitAppOp = { _, _, _ ->
+                if (shouldFail) DesktopResult.Failure(DesktopError.UserActionable("Owned by another client"))
+                else DesktopResult.Success(Unit)
+            }
+        )
+
+        bridge.bindAndStart()
+        bridge.onServiceBinderConnected(mockBinder)
+        advanceUntilIdle()
+
+        // Seed host details via reflection-free path: test failure first
+        val upsert = ComputerServiceBridge::class.java.getDeclaredMethod("upsertComputerDetails", ComputerDetails::class.java)
+        upsert.isAccessible = true
+        upsert.invoke(bridge, details)
+        assertEquals(101, bridge.state.value.hosts.first().runningAppId)
+        assertTrue(bridge.state.value.appsByHost["host-1"]?.first()?.isRunning == true)
+
+        shouldFail = true
+        bridge.quitRunningApp("host-1")
+        advanceUntilIdle()
+        assertFalse(bridge.state.value.isQuittingSession)
+        assertTrue(bridge.state.value.error is DesktopError.UserActionable)
+        assertEquals(101, bridge.state.value.hosts.first().runningAppId)
+
+        shouldFail = false
+        bridge.quitRunningApp("host-1")
+        advanceUntilIdle()
+        assertFalse(bridge.state.value.isQuittingSession)
+        assertEquals(null, bridge.state.value.error)
+        assertEquals(0, bridge.state.value.hosts.first().runningAppId)
+        assertFalse(bridge.state.value.appsByHost["host-1"]?.first()?.isRunning == true)
+
+        bridge.stopAndUnbind()
+    }
+
+    @Test
+    fun `saveWindowResolutionForNextLaunch with commitSync persists immediately`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val (w, h) = DesktopPrefsRepository.saveWindowResolutionForNextLaunch(context, 1921, 1081, commitSync = true)
+        assertEquals(1920, w)
+        assertEquals(1080, h)
+        val saved = PreferenceManager.getDefaultSharedPreferences(context).getString("list_resolution", null)
+        assertEquals("1920x1080", saved)
+    }
+
+    @Test
+    fun `desktopLogBuffer captures LimeLog entries enforces capacity and clears`() {
+        DesktopLogBuffer.clear()
+        DesktopLogBuffer.install()
+        LimeLog.info("rev_03 test info entry")
+        LimeLog.warning("rev_03 test warn entry")
+        val entries = DesktopLogBuffer.entries.value
+        assertTrue(entries.any { it.level == "INFO" && it.message.contains("rev_03 test info entry") })
+        assertTrue(entries.any { it.level == "WARNING" && it.message.contains("rev_03 test warn entry") })
+        assertTrue(DesktopLogBuffer.formatAll().contains("rev_03 test warn entry"))
+
+        for (i in 0..260) {
+            DesktopLogBuffer.append(dev.tortugas.artemis.desktop.bridge.DesktopLogEntry(i.toLong(), "INFO", "msg-$i"))
+        }
+        assertEquals(DesktopLogBuffer.MAX_ENTRIES, DesktopLogBuffer.entries.value.size)
+        DesktopLogBuffer.clear()
+        assertTrue(DesktopLogBuffer.entries.value.isEmpty())
     }
 }

@@ -40,6 +40,7 @@ data class DesktopLibraryState(
     val selectedHostUuid: String? = null,
     val appsByHost: Map<String, List<AppEntry>> = emptyMap(),
     val isScanning: Boolean = false,
+    val isQuittingSession: Boolean = false,
     val error: DesktopError? = null,
     val lastSessionHostUuid: String? = null,
     val lastSessionAppId: Int? = null
@@ -53,7 +54,8 @@ class ComputerServiceBridge(
     private val prewarmCrypto: (Context) -> Unit = { ctx ->
         AndroidCryptoProvider(ctx.applicationContext).getClientCertificate()
     },
-    private val createStartIntent: (Activity, NvApp, ComputerDetails, ComputerManagerService.ComputerManagerBinder, Boolean) -> Intent = ServerHelper::createStartIntent
+    private val createStartIntent: (Activity, NvApp, ComputerDetails, ComputerManagerService.ComputerManagerBinder, Boolean) -> Intent = ServerHelper::createStartIntent,
+    private val quitAppOp: suspend (Context, ComputerManagerService.ComputerManagerBinder, ComputerDetails) -> DesktopResult<Unit> = HostOperationsHelper::quitRunningApp
 ) {
     private val rawDetails = linkedMapOf<String, ComputerDetails>()
     private val isConnecting = AtomicBoolean(false)
@@ -77,10 +79,7 @@ class ComputerServiceBridge(
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            readyJob?.cancel()
-            readyJob = null
-            binder = null
-            polling = false
+            readyJob?.cancel(); readyJob = null; binder = null; polling = false
             _state.value = _state.value.copy(isScanning = false)
         }
     }
@@ -89,11 +88,7 @@ class ComputerServiceBridge(
         readyJob?.cancel()
         readyJob = scope.launch(ioDispatcher) {
             cmBinder.waitForReady()
-            try {
-                prewarmCrypto(context)
-            } catch (ex: Exception) {
-                LimeLog.warning("Client certificate pre-warm failed: ${ex.message}")
-            }
+            try { prewarmCrypto(context) } catch (ex: Exception) { LimeLog.warning("Client certificate pre-warm failed: ${ex.message}") }
             withContext(mainDispatcher) {
                 if (!bound || !isActive) return@withContext
                 binder = cmBinder
@@ -106,11 +101,7 @@ class ComputerServiceBridge(
         isConnecting.set(false)
         if (!bound) {
             bound = true
-            context.bindService(
-                Intent(context, ComputerManagerService::class.java),
-                serviceConnection,
-                Context.BIND_AUTO_CREATE
-            )
+            context.bindService(Intent(context, ComputerManagerService::class.java), serviceConnection, Context.BIND_AUTO_CREATE)
         } else if (binder != null) {
             startPolling()
         }
@@ -123,13 +114,8 @@ class ComputerServiceBridge(
         readyJob = null
         stopPolling()
         if (bound) {
-            try {
-                context.unbindService(serviceConnection)
-            } catch (ex: IllegalArgumentException) {
-                LimeLog.warning("ComputerServiceBridge unbind ignored: ${ex.message}")
-            }
-            bound = false
-            binder = null
+            try { context.unbindService(serviceConnection) } catch (ex: IllegalArgumentException) { LimeLog.warning("ComputerServiceBridge unbind ignored: ${ex.message}") }
+            bound = false; binder = null
         }
     }
 
@@ -235,12 +221,23 @@ class ComputerServiceBridge(
     }
 
     fun quitRunningApp(hostUuid: String) {
+        if (_state.value.isQuittingSession) return
         val cmBinder = binder ?: return
-        val details = rawDetails[hostUuid] ?: return
+        val details = rawDetails[hostUuid] ?: cmBinder.getComputer(hostUuid) ?: return
         if (details.activeAddress == null) return
-        scope.launch {
-            val res = HostOperationsHelper.quitRunningApp(context, cmBinder, details)
-            if (res is DesktopResult.Failure) _state.value = _state.value.copy(error = res.error)
+        _state.value = _state.value.copy(isQuittingSession = true, error = null)
+        scope.launch(mainDispatcher) {
+            when (val res = quitAppOp(context, cmBinder, details)) {
+                is DesktopResult.Success -> {
+                    details.runningGameId = 0
+                    val clearedApps = _state.value.appsByHost[hostUuid]?.map { it.copy(isRunning = false) }
+                    val updatedApps = if (clearedApps != null) _state.value.appsByHost + (hostUuid to clearedApps) else _state.value.appsByHost
+                    val updatedHosts = rawDetails.values.map(HostOperationsHelper::toHostSummary)
+                    _state.value = _state.value.copy(hosts = updatedHosts, appsByHost = updatedApps, isQuittingSession = false, error = null)
+                    refreshApps(hostUuid)
+                }
+                is DesktopResult.Failure -> _state.value = _state.value.copy(isQuittingSession = false, error = res.error)
+            }
         }
     }
 
@@ -284,11 +281,7 @@ class ComputerServiceBridge(
         if (!details.rawAppList.isNullOrBlank()) {
             try {
                 updatedApps[details.uuid] = NvHTTP.getAppListByReader(StringReader(details.rawAppList)).map { nv ->
-                    AppEntry(
-                        nv.appId, nv.appName, details.uuid,
-                        isRunning = details.runningGameId == nv.appId,
-                        isHdrSupported = nv.isHdrSupported, appUuid = nv.appUUID?.takeIf { it.isNotBlank() }
-                    )
+                    AppEntry(nv.appId, nv.appName, details.uuid, isRunning = details.runningGameId == nv.appId, isHdrSupported = nv.isHdrSupported, appUuid = nv.appUUID?.takeIf { it.isNotBlank() })
                 }
             } catch (ex: Exception) {
                 _state.value = _state.value.copy(error = DesktopError.Retryable("Failed parsing app list: ${ex.message}", ex))

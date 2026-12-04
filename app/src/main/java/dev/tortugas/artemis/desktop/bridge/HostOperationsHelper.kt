@@ -107,9 +107,22 @@ internal object HostOperationsHelper {
         withContext(Dispatchers.IO) {
             try {
                 val http = NvHTTP(ServerHelper.getCurrentAddressFromComputer(details), details.httpsPort, binder.uniqueId, details.serverCert, PlatformBinding.getCryptoProvider(context))
-                http.quitApp()
+                val cancelled = http.quitApp()
+                if (!cancelled) {
+                    return@withContext DesktopResult.Failure(
+                        DesktopError.UserActionable("Host did not quit the active session. Check Artemis Desktop's permissions in Vibepollo/Apollo.")
+                    )
+                }
                 binder.invalidateStateForComputer(details.uuid)
                 DesktopResult.Success(Unit)
+            } catch (httpEx: HostHttpResponseException) {
+                if (httpEx.errorCode == 599) {
+                    DesktopResult.Failure(
+                        DesktopError.UserActionable("Session is owned by another client. Quit it from Vibepollo/Apollo or that device.")
+                    )
+                } else {
+                    DesktopResult.Failure(classifyHostHttpError(httpEx.errorCode, httpEx.message))
+                }
             } catch (ex: Exception) {
                 DesktopResult.Failure(DesktopError.Retryable("Could not quit running app: ${ex.message}", ex))
             }

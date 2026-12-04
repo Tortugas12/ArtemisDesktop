@@ -217,4 +217,42 @@ object DesktopIcons {
             }
         }
     }
+
+    val Library: ImageVector by lazy {
+        icon("Library") {
+            strokePath {
+                moveTo(4f, 4f); lineTo(10.5f, 4f); lineTo(10.5f, 10.5f); lineTo(4f, 10.5f); close()
+                moveTo(13.5f, 4f); lineTo(20f, 4f); lineTo(20f, 10.5f); lineTo(13.5f, 10.5f); close()
+                moveTo(4f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 20f); lineTo(4f, 20f); close()
+                moveTo(13.5f, 13.5f); lineTo(20f, 13.5f); lineTo(20f, 20f); lineTo(13.5f, 20f); close()
+            }
+        }
+    }
+
+    val Diagnostics: ImageVector by lazy {
+        icon("Diagnostics") {
+            strokePath {
+                moveTo(3f, 12f); lineTo(7f, 12f); lineTo(9.5f, 5.5f); lineTo(14.5f, 18.5f); lineTo(17f, 12f); lineTo(21f, 12f)
+            }
+        }
+    }
+
+    val Logs: ImageVector by lazy {
+        icon("Logs") {
+            strokePath {
+                moveTo(5f, 4f); lineTo(19f, 4f); lineTo(19f, 20f); lineTo(5f, 20f); close()
+                moveTo(8.5f, 9f); lineTo(15.5f, 9f)
+                moveTo(8.5f, 13f); lineTo(15.5f, 13f)
+                moveTo(8.5f, 17f); lineTo(12.5f, 17f)
+            }
+        }
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        icon("ChevronDown") {
+            strokePath {
+                moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f)
+            }
+        }
+    }
 }

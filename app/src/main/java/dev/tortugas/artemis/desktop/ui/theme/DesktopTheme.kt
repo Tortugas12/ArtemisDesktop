@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 
 object NocturneColors {
     val CanvasInk = Color(0xFF090C12)
+    val SidebarSurface = Color(0xFF0D121B)
     val GlassSurface = Color(0xE0131924)
     val IslandGlass = Color(0xE0131922)
     val CardSurface = Color(0xFF161D2A)
@@ -33,7 +34,11 @@ object NocturneColors {
     val HairlineBorder = Color(0xFF243044)
 
     val AccentGaming = Color(0xFFF59E0B)
+    val AccentGamingBright = Color(0xFFFBBF24)
     val AccentDesktop = Color(0xFF22D3EE)
+    val AccentDesktopBright = Color(0xFF38BDF8)
+    val CardBorderGlowStart = Color(0xFF22D3EE)
+    val CardBorderGlowEnd = Color(0xFFF59E0B)
 
     val StatusOnline = Color(0xFF10B981)
     val StatusOffline = Color(0xFF475569)
@@ -60,44 +65,14 @@ private val NocturneColorScheme = darkColorScheme(
 )
 
 val NocturneTypography = Typography(
-    headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.3).sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
-    ),
-    titleSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 18.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 11.5.sp,
-        lineHeight = 16.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.2.sp
-    )
+    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.3).sp),
+    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
+    titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 23.sp),
+    titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, lineHeight = 20.sp),
+    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 12.5.sp, lineHeight = 17.sp),
+    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, lineHeight = 18.sp),
+    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 15.sp, letterSpacing = 0.2.sp)
 )
 
 fun Modifier.nocturneGlass(
@@ -109,19 +84,10 @@ fun Modifier.nocturneGlass(
     .background(containerColor, shape)
     .border(1.dp, borderColor, shape)
     .drawBehind {
-        drawLine(
-            color = NocturneColors.SpecularBorder,
-            start = Offset(12f, 1f),
-            end = Offset(size.width - 12f, 1f),
-            strokeWidth = 1.dp.toPx()
-        )
+        drawLine(color = NocturneColors.SpecularBorder, start = Offset(12f, 1f), end = Offset(size.width - 12f, 1f), strokeWidth = 1.dp.toPx())
     }
 
 @Composable
 fun ArtemisDesktopTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = NocturneColorScheme,
-        typography = NocturneTypography,
-        content = content
-    )
+    MaterialTheme(colorScheme = NocturneColorScheme, typography = NocturneTypography, content = content)
 }

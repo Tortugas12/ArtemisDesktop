@@ -142,10 +142,15 @@ class DesktopPrefsRepository(private val appContext: Context) {
             }
         }
 
-        fun saveWindowResolutionForNextLaunch(context: Context, width: Int, height: Int): Pair<Int, Int> {
+        fun saveWindowResolutionForNextLaunch(
+            context: Context,
+            width: Int,
+            height: Int,
+            commitSync: Boolean = false
+        ): Pair<Int, Int> {
             val evenW = (width and 1.inv()).coerceAtLeast(640)
             val evenH = (height and 1.inv()).coerceAtLeast(360)
-            PreferenceManager.getDefaultSharedPreferences(context).edit {
+            PreferenceManager.getDefaultSharedPreferences(context).edit(commit = commitSync) {
                 putString("list_resolution", "${evenW}x${evenH}")
             }
             return evenW to evenH

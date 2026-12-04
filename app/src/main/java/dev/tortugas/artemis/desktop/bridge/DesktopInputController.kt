@@ -39,13 +39,29 @@ class DesktopInputController(
     private var selectPressed = false
 
     var inputMode: InputMode = InputMode.DESKTOP_ABSOLUTE; private set
-    var isGrabbed: Boolean = true; private set
+    var isGrabbed: Boolean = false; private set
+    var pointerReleasedByUser: Boolean = false; private set
 
     fun applyMode(mode: InputMode, prefs: DesktopPreferences, grabOverride: Boolean? = null) {
         inputMode = mode
+        pointerReleasedByUser = false
         isGrabbed = grabOverride ?: (mode == InputMode.GAMING_CAPTURED)
         pointerHelper.reset()
         updateCaptureAndCursor(prefs)
+    }
+
+    fun toggleUserPointerRelease(prefs: DesktopPreferences): Boolean {
+        pointerReleasedByUser = !pointerReleasedByUser
+        isGrabbed = if (pointerReleasedByUser) false else (inputMode == InputMode.GAMING_CAPTURED)
+        pointerHelper.reset()
+        updateCaptureAndCursor(prefs)
+        return pointerReleasedByUser
+    }
+
+    fun reapplyAfterConnect(prefs: DesktopPreferences) {
+        if (!pointerReleasedByUser) {
+            updateCaptureAndCursor(prefs)
+        }
     }
 
     fun onOverlayVisibilityChanged(visible: Boolean, prefs: DesktopPreferences) {
@@ -59,14 +75,17 @@ class DesktopInputController(
     }
 
     private fun updateCaptureAndCursor(prefs: DesktopPreferences) {
-        val shouldCapture = !overlayOpen && isGrabbed
+        val shouldCapture = !overlayOpen && !pointerReleasedByUser && isGrabbed
         if (shouldCapture) {
             streamContainer.requestPointerCapture()
             windowController.applyCursorVisibility(streamContainer, hideLocalCursor = true)
             game.setMetaKeyCaptureState(prefs.captureSystemKeysInGaming)
         } else {
-            if (streamContainer.hasPointerCapture()) streamContainer.releasePointerCapture()
-            val hideCursor = inputMode == InputMode.DESKTOP_ABSOLUTE && prefs.cursorBehavior == CursorBehavior.HIDE_LOCAL_IN_DESKTOP && !overlayOpen
+            streamContainer.releasePointerCapture()
+            val hideCursor = !pointerReleasedByUser &&
+                !overlayOpen &&
+                inputMode == InputMode.DESKTOP_ABSOLUTE &&
+                prefs.cursorBehavior == CursorBehavior.HIDE_LOCAL_IN_DESKTOP
             windowController.applyCursorVisibility(streamContainer, hideLocalCursor = hideCursor)
             game.setMetaKeyCaptureState(false)
         }
@@ -77,11 +96,14 @@ class DesktopInputController(
         hardwareMonitor.reportInputEvent(event)
         val src = event.source
         if (InputDeviceClassifier.isGamepadSource(src)) { onGamepadActivity(); return false }
-        val isPointer = (src and InputDevice.SOURCE_CLASS_POINTER) != 0 || (src and InputDevice.SOURCE_CLASS_POSITION) != 0 || src == InputDevice.SOURCE_MOUSE_RELATIVE
+        val isPointer = (src and InputDevice.SOURCE_CLASS_POINTER) != 0 ||
+            (src and InputDevice.SOURCE_CLASS_POSITION) != 0 ||
+            src == InputDevice.SOURCE_MOUSE_RELATIVE
         if (!isPointer) return false
-        if (isGrabbed && !overlayOpen) return true
-
         updateTopCenterHover(event)
+        if (overlayOpen) return false
+        if (pointerReleasedByUser || isGrabbed) return true
+
         val connection = conn ?: return true
         if (event.actionMasked == MotionEvent.ACTION_SCROLL) { pointerHelper.dispatchScrollAxes(connection, event); return true }
         val w = streamContainer.width; val h = streamContainer.height
@@ -94,14 +116,18 @@ class DesktopInputController(
 
     fun handleTouch(view: View, event: MotionEvent): Boolean {
         hardwareMonitor.reportInputEvent(event)
-        return if ((event.pointerCount > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) || InputDeviceClassifier.isTouchpadSource(event.source)) {
-            handleGenericMotion(event, DesktopPrefsRepository.getInstance(game).current)
-        } else false
+        if (overlayOpen) return false
+        val isMouseOrTouchpad = (event.pointerCount > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) ||
+            InputDeviceClassifier.isTouchpadSource(event.source)
+        if (!isMouseOrTouchpad) return false
+        if (pointerReleasedByUser) return true
+        return handleGenericMotion(event, DesktopPrefsRepository.getInstance(game).current)
     }
 
     fun handleCapturedPointer(event: MotionEvent, prefs: DesktopPreferences): Boolean {
         hardwareMonitor.reportInputEvent(event)
-        if (overlayOpen || !isGrabbed) return false
+        if (overlayOpen) return false
+        if (pointerReleasedByUser || !isGrabbed) return true
         val connection = conn ?: return true
         pointerHelper.dispatchCaptured(connection, event, prefs, game.resources.displayMetrics.density)
         return true

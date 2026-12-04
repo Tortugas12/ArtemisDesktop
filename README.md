@@ -6,16 +6,16 @@ Artemis Desktop is a standalone fork of [Artemis (`ClassicOldSong/moonlight-andr
 
 ## Why Artemis Desktop?
 
-* **Separate Stream Windows:** Every stream launches in its own independent desktop window so closing a session with **X** never closes the main library window—and active host sessions stay clearly marked with a live **Running** chip for instant Resume or Quit.
-* **Resizable Window + Constant 1:1 Mouse Speed:** Drag-resizing a stream window automatically adjusts Vibepollo's Virtual Display resolution after a brief debounce (~550ms) so text stays crisp and mouse speed stays 1:1, while captured relative input is normalized for display density.
-* **Dual-Mode Streaming & Real Desktop Shortcuts:** Automatically picks **Desktop Mode** or **Gaming Mode**, supports real Android Desktop Windowing fullscreen toggling (`Ctrl+Alt+Shift+F`), clean pointer grab toggling (`Ctrl+Alt+Shift+Z`) without stuck modifiers, and an auto-fading HUD confirmation pill.
-* **Studio Split-View ("Nocturne Glass & Ember"):** A spacious 3-column poster grid paired with a frosted-glass **Launch Inspector** drawer (`Input Mode`, `Window`, `Virtual Display`, per-app defaults, and `Launch / Resume / Quit`), collapsible host rail, and auto-fading gamepad glyph bar.
+* **Separate Stream Windows & Live Session Control:** Every stream launches in its own independent desktop window so closing a session with **X** never closes the main library window—and active host sessions show a live **Running** badge with instant **Resume** and verified **Quit Active Session** controls.
+* **Seamless Fullscreen & Auto-Resize Virtual Display:** Toggle native Android Desktop Windowing fullscreen on the first press (`Ctrl+Alt+Shift+F`) and automatically reconnect-resize Vibepollo's Virtual Display (~550ms debounce) when switching to windowed mode or drag-resizing—without dropping your session.
+* **True Pointer Release & Constant 1:1 Mouse Speed:** Automatically picks **Desktop Mode** or **Gaming Mode**, supports true local cursor release (`Ctrl+Alt+Shift+Z`) without legacy pointer-capture interference, and normalizes relative mouse/trackpad deltas for display density.
+* **Studio Split-View ("Nocturne Glass & Ember"):** A spacious 3-column glowing artwork grid paired with a frosted-glass **Launch Inspector** drawer, full-height sidebar with **Library / Settings / Diagnostics / Logs**, and an auto-fading gamepad glyph bar.
 * **Snapdragon X Elite (`arm64-v8a`) & OdinDeck Ready:** Out-of-the-box 4K120 / AV1 / HEVC 10-bit HDR / Qualcomm ULL defaults and a frozen `artemisdesktop://launch?...` deep-link contract.
 
 ## Documentation
 
 * **[Setup, Building & Host Permissions (`docs/SETUP_AND_BUILDING.md`)](docs/SETUP_AND_BUILDING.md)** — Repository setup, unit-test validation, CI release signing, rebranding via `gradle.properties`, and Vibepollo/Apollo client permissions.
-* **[Controls, Shortcuts & Remote Desktop Guide (`docs/CONTROLS_AND_SHORTCUTS.md`)](docs/CONTROLS_AND_SHORTCUTS.md)** — Separate stream windows, auto-resize Virtual Display, Desktop vs. Gaming input modes, density-normalized mouse scaling, and Moonlight-PC keyboard chords.
+* **[Controls, Shortcuts & Remote Desktop Guide (`docs/CONTROLS_AND_SHORTCUTS.md`)](docs/CONTROLS_AND_SHORTCUTS.md)** — Separate stream windows, auto-resize Virtual Display, Desktop vs. Gaming input modes, true pointer release, and Moonlight-PC keyboard chords.
 * **[OdinDeck & Deep-Link Integration (`docs/ODINDECK_INTEGRATION.md`)](docs/ODINDECK_INTEGRATION.md)** — Frozen `artemisdesktop://launch` URI specification, query parameters, and ADB verification commands.
 * **[Architecture & Engineering Contract (`ARCHITECTURE.md`)](ARCHITECTURE.md)** — Layer boundaries, zero-JNI-mutation upstream strategy, state ownership, and UI cohesion invariants.
 
