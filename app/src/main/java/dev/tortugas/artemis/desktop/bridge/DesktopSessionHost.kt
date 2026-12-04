@@ -68,6 +68,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     private var statusBannerRunnable: Runnable? = null
     private var attachTimestampMs = 0L
     private var lastRequestedResize: Pair<Int, Int>? = null
+    private var sessionRegistered = false
 
     private val _hudState = MutableStateFlow(SessionHudState())
     val hudState: StateFlow<SessionHudState> = _hudState.asStateFlow()
@@ -76,6 +77,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         httpConn = http
         attachTimestampMs = SystemClock.elapsedRealtime()
         lastRequestedResize = null
+        if (!sessionRegistered) { sessionRegistered = true; DesktopSessionRegistry.onSessionAttached() }
         val prefs = prefsRepo.current
         val isResizeReconnect = game.intent.getBooleanExtra(EXTRA_IS_RESIZE_RECONNECT, false)
         game.intent.removeExtra(EXTRA_IS_RESIZE_RECONNECT)
@@ -173,6 +175,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         autoHideRunnable?.let { mainHandler.removeCallbacks(it) }
         statusBannerRunnable?.let { mainHandler.removeCallbacks(it) }
         statusBannerRunnable = null
+        if (sessionRegistered) { sessionRegistered = false; DesktopSessionRegistry.onSessionDetached() }
         hardwareMonitor.stop(); windowController.destroy(); scope.cancel(); overlayView = null
     }
 

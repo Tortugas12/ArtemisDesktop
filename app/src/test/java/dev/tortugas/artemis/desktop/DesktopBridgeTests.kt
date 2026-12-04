@@ -25,6 +25,7 @@ import dev.tortugas.artemis.desktop.bridge.ApolloClipboardBridge
 import com.limelight.LimeLog
 import dev.tortugas.artemis.desktop.bridge.DesktopLogBuffer
 import dev.tortugas.artemis.desktop.bridge.DesktopPrefsRepository
+import dev.tortugas.artemis.desktop.bridge.DesktopSessionRegistry
 import dev.tortugas.artemis.desktop.domain.DesktopError
 import dev.tortugas.artemis.desktop.domain.AudioChannelConfig
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
@@ -361,11 +362,92 @@ class DesktopBridgeTests {
         assertTrue(entries.any { it.level == "WARNING" && it.message.contains("rev_03 test warn entry") })
         assertTrue(DesktopLogBuffer.formatAll().contains("rev_03 test warn entry"))
 
-        for (i in 0..260) {
+        for (i in 0..(DesktopLogBuffer.MAX_ENTRIES + 10)) {
             DesktopLogBuffer.append(dev.tortugas.artemis.desktop.bridge.DesktopLogEntry(i.toLong(), "INFO", "msg-$i"))
         }
         assertEquals(DesktopLogBuffer.MAX_ENTRIES, DesktopLogBuffer.entries.value.size)
         DesktopLogBuffer.clear()
         assertTrue(DesktopLogBuffer.entries.value.isEmpty())
+    }
+
+    @Test
+    fun `desktopLogBuffer filters routine poll INFO noise while preserving null-address and warnings`() {
+        DesktopLogBuffer.clear()
+        DesktopLogBuffer.install()
+        LimeLog.info("Starting parallel poll for Robs_Desktop (192.168.50.40)")
+        LimeLog.info("Parallel poll for Robs_Desktop returned address: 192.168.50.40:47989")
+        LimeLog.info("Parallel poll for null returned address: null")
+        LimeLog.warning("Parallel poll for Robs_Desktop returned address: 192.168.50.40:47989")
+
+        val entries = DesktopLogBuffer.entries.value
+        assertFalse(entries.any { it.message.contains("Starting parallel poll for Robs_Desktop") })
+        assertFalse(entries.any { it.level == "INFO" && it.message.contains("192.168.50.40:47989") })
+        assertTrue(entries.any { it.level == "INFO" && it.message == "Parallel poll for null returned address: null" })
+        assertTrue(entries.any { it.level == "WARNING" && it.message.contains("192.168.50.40:47989") })
+        DesktopLogBuffer.clear()
+    }
+
+    @Test
+    fun `desktopSessionRegistry refCounts overlapping sessions and clamps detach`() {
+        DesktopSessionRegistry.resetForTest()
+        assertFalse(DesktopSessionRegistry.isSessionActive.value)
+
+        DesktopSessionRegistry.onSessionAttached()
+        assertTrue(DesktopSessionRegistry.isSessionActive.value)
+
+        DesktopSessionRegistry.onSessionAttached()
+        DesktopSessionRegistry.onSessionDetached()
+        assertTrue(DesktopSessionRegistry.isSessionActive.value)
+
+        DesktopSessionRegistry.onSessionDetached()
+        assertFalse(DesktopSessionRegistry.isSessionActive.value)
+
+        // Extra detach must clamp at 0 and not underflow
+        DesktopSessionRegistry.onSessionDetached()
+        assertFalse(DesktopSessionRegistry.isSessionActive.value)
+        DesktopSessionRegistry.onSessionAttached()
+        assertTrue(DesktopSessionRegistry.isSessionActive.value)
+        DesktopSessionRegistry.resetForTest()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `computerServiceBridge setPollingPaused stops polling keeps binder usable and blocks binder reconnect start`() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val mockBinder = Mockito.mock(ComputerManagerService.ComputerManagerBinder::class.java)
+
+        val bridge = ComputerServiceBridge(
+            context = context,
+            scope = this,
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+            prewarmCrypto = { }
+        )
+
+        bridge.setPollingPaused(true)
+        bridge.bindAndStart()
+        bridge.onServiceBinderConnected(mockBinder)
+        advanceUntilIdle()
+
+        // Binder connected while paused must not start polling
+        Mockito.verify(mockBinder, Mockito.never()).startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
+        assertFalse(bridge.state.value.isScanning)
+
+        // Unpausing starts polling
+        bridge.setPollingPaused(false)
+        Mockito.verify(mockBinder, Mockito.times(1)).startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
+        assertTrue(bridge.state.value.isScanning)
+
+        // Pausing stops polling while keeping binder usable
+        bridge.setPollingPaused(true)
+        Mockito.verify(mockBinder, Mockito.times(1)).stopPolling()
+        assertFalse(bridge.state.value.isScanning)
+
+        bridge.selectHost("host-1")
+        bridge.refreshSelectedHostState()
+        Mockito.verify(mockBinder, Mockito.times(1)).invalidateStateForComputer("host-1")
+
+        bridge.stopAndUnbind()
     }
 }

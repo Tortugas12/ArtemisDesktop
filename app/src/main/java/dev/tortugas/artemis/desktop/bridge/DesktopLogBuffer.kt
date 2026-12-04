@@ -20,18 +20,27 @@ data class DesktopLogEntry(
 )
 
 object DesktopLogBuffer {
-    const val MAX_ENTRIES = 250
+    const val MAX_ENTRIES = 1000
     private val installed = AtomicBoolean(false)
     private val lock = Any()
     private val buffer = ArrayDeque<DesktopLogEntry>(MAX_ENTRIES)
     private val _entries = MutableStateFlow<List<DesktopLogEntry>>(emptyList())
     val entries: StateFlow<List<DesktopLogEntry>> = _entries.asStateFlow()
 
+    internal fun shouldDropRoutineNoise(level: String, message: String): Boolean {
+        if (level != "INFO") return false
+        if (message.startsWith("Starting parallel poll for ")) return true
+        if (message.startsWith("Parallel poll for ") && !message.endsWith("returned address: null")) return true
+        return false
+    }
+
     private val handler = object : Handler() {
         override fun publish(record: LogRecord?) {
             if (record == null) return
             val msg = record.message?.takeIf { it.isNotBlank() } ?: return
-            append(DesktopLogEntry(record.millis, record.level.name, msg))
+            val level = record.level.name
+            if (shouldDropRoutineNoise(level, msg)) return
+            append(DesktopLogEntry(record.millis, level, msg))
         }
 
         override fun flush() = Unit

@@ -20,12 +20,15 @@ import com.limelight.R
 import dev.tortugas.artemis.desktop.bridge.ComputerServiceBridge
 import dev.tortugas.artemis.desktop.bridge.DesktopLogBuffer
 import dev.tortugas.artemis.desktop.bridge.DesktopPrefsRepository
+import dev.tortugas.artemis.desktop.bridge.DesktopSessionRegistry
 import dev.tortugas.artemis.desktop.bridge.HardwareDeviceMonitor
 import dev.tortugas.artemis.desktop.domain.DesktopError
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopResult
 import dev.tortugas.artemis.desktop.domain.HostSummary
 import dev.tortugas.artemis.desktop.ui.theme.ArtemisDesktopTheme
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 class DesktopMainActivity : ComponentActivity() {
     private lateinit var prefsRepo: DesktopPrefsRepository
@@ -41,6 +44,7 @@ class DesktopMainActivity : ComponentActivity() {
     private var modalError by mutableStateOf<DesktopError?>(null)
     private val searchFocusRequester = FocusRequester()
     private var lastHostRefreshMs = 0L
+    private var sessionObserverJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -183,6 +187,15 @@ class DesktopMainActivity : ComponentActivity() {
         super.onStart()
         deviceMonitor.start()
         computerBridge.bindAndStart()
+        sessionObserverJob?.cancel()
+        sessionObserverJob = lifecycleScope.launch {
+            var wasActive = DesktopSessionRegistry.isSessionActive.value
+            DesktopSessionRegistry.isSessionActive.collect { active ->
+                computerBridge.setPollingPaused(active)
+                if (wasActive && !active) maybeRefreshSelectedHostState()
+                wasActive = active
+            }
+        }
     }
 
     override fun onResume() {
@@ -205,6 +218,8 @@ class DesktopMainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        sessionObserverJob?.cancel()
+        sessionObserverJob = null
         deviceMonitor.stop()
         computerBridge.stopAndUnbind()
     }

@@ -1208,6 +1208,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                 BufferInfo info = new BufferInfo();
                 long lastOutputNs = System.nanoTime();
+                boolean receivedAnyOutput = false;
                 while (!stopping) {
                     /* LATEST_ONLY_LOW_LATENCY */
                     if (!preferLowerDelays) {
@@ -1229,6 +1230,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                             if (__last >= 0) {
                                 long __nowNs = System.nanoTime();
+                                lastOutputNs = __nowNs;
+                                receivedAnyOutput = true;
                                 if (android.os.Build.VERSION.SDK_INT >= 21) {
                                     releaseWithPolicy(__last, System.nanoTime());} else {
                                     releaseWithPolicy(__last, System.nanoTime());}
@@ -1261,6 +1264,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         }
 
                         if (outIndex >= 0) {
+                            lastOutputNs = System.nanoTime();
+                            receivedAnyOutput = true;
                             // --- flags per gestire le statistiche in modo robusto ---
                             boolean statsUpdated = false;
                             boolean frameDropped = false;
@@ -1474,24 +1479,26 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     } finally {
                         doCodecRecoveryIfRequired(CR_FLAG_RENDER_THREAD);
                     }
-                }
 
-                /* WATCHDOG_C2_SLEEP */
-                try {
-                    final long __nowNs = System.nanoTime();
-                    if (__nowNs - lastOutputNs > 1_200_000_000L) { // ~1.2s without output → likely C2 sleep
-                        LimeLog.warning("Decoder watchdog: no output >1.2s, flushing codec to recover...");
+                    /* WATCHDOG_C2_SLEEP */
+                    if (!stopping && receivedAnyOutput) {
                         try {
-                            videoDecoder.flush();
+                            final long __nowNs = System.nanoTime();
+                            if (__nowNs - lastOutputNs > 1_200_000_000L) { // ~1.2s without output → likely C2 sleep
+                                LimeLog.warning("Decoder watchdog: no output >1.2s, flushing codec to recover...");
+                                try {
+                                    videoDecoder.flush();
+                                } catch (Throwable ignored) {}
+                                try {
+                                    android.os.Bundle __poke = new android.os.Bundle();
+                                    __poke.putInt("priority", 0);
+                                    videoDecoder.setParameters(__poke);
+                                } catch (Throwable ignored) {}
+                                lastOutputNs = __nowNs;
+                            }
                         } catch (Throwable ignored) {}
-                        try {
-                            android.os.Bundle __poke = new android.os.Bundle();
-                            __poke.putInt("priority", 0);
-                            videoDecoder.setParameters(__poke);
-                        } catch (Throwable ignored) {}
-                        lastOutputNs = __nowNs;
                     }
-                } catch (Throwable ignored) {}
+                }
             }
         };
         rendererThread.setName("Video - Renderer (MediaCodec)");

@@ -64,6 +64,7 @@ class ComputerServiceBridge(
     private var pairJob: Job? = null
     private var bound = false
     private var polling = false
+    private var pollingPausedForSession = false
 
     private val _state = MutableStateFlow(DesktopLibraryState())
     val state: StateFlow<DesktopLibraryState> = _state.asStateFlow()
@@ -136,7 +137,7 @@ class ComputerServiceBridge(
 
     fun startPolling() {
         val cmBinder = binder ?: return
-        if (polling) return
+        if (polling || pollingPausedForSession) return
         polling = true
         _state.value = _state.value.copy(isScanning = true)
         cmBinder.startPolling(listener)
@@ -147,6 +148,13 @@ class ComputerServiceBridge(
         binder?.stopPolling()
         polling = false
         _state.value = _state.value.copy(isScanning = false)
+    }
+
+    fun setPollingPaused(paused: Boolean) {
+        if (pollingPausedForSession == paused) return
+        pollingPausedForSession = paused
+        if (paused) stopPolling()
+        else if (bound && binder != null && pairJob == null) startPolling()
     }
 
     fun addManualHost(address: String, onComplete: (DesktopResult<HostSummary>) -> Unit) {
