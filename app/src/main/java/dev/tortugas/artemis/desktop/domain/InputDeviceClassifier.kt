@@ -140,3 +140,73 @@ object PointerScaler {
             kotlin.math.abs(targetH - streamH) > thresholdPx
     }
 }
+
+data class HighResScrollDelta(
+    val hScrollUnits: Short,
+    val vScrollUnits: Short
+) {
+    val isNonZero: Boolean
+        get() = hScrollUnits.toInt() != 0 || vScrollUnits.toInt() != 0
+}
+
+class DesktopScrollTracker {
+    private var hasLast = false
+    private var lastX = 0f
+    private var lastY = 0f
+    private var accumH = 0f
+    private var accumV = 0f
+
+    fun reset() {
+        hasLast = false
+        accumH = 0f
+        accumV = 0f
+    }
+
+    fun onSwipeEvent(
+        isDown: Boolean,
+        isUpOrCancel: Boolean,
+        x: Float,
+        y: Float,
+        axisScrollX: Float,
+        axisScrollY: Float,
+        displayDensity: Float,
+        naturalScroll: Boolean
+    ): HighResScrollDelta {
+        if (isUpOrCancel) {
+            reset()
+            return ZERO
+        }
+        if (isDown || !hasLast) {
+            lastX = x
+            lastY = y
+            hasLast = true
+            return ZERO
+        }
+
+        var dx = x - lastX
+        var dy = y - lastY
+        lastX = x
+        lastY = y
+
+        if (dx == 0f && dy == 0f) {
+            dx = -axisScrollX
+            dy = -axisScrollY
+        }
+
+        val safeDensity = displayDensity.coerceAtLeast(1f)
+        val sign = if (naturalScroll) 1f else -1f
+        accumH += (dx / safeDensity) * HIGH_RES_UNITS_PER_DP * sign
+        accumV += (dy / safeDensity) * HIGH_RES_UNITS_PER_DP * sign
+
+        val emitH = accumH.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+        val emitV = accumV.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+        accumH -= emitH
+        accumV -= emitV
+        return HighResScrollDelta(emitH.toShort(), emitV.toShort())
+    }
+
+    companion object {
+        private const val HIGH_RES_UNITS_PER_DP = 12f
+        val ZERO = HighResScrollDelta(0, 0)
+    }
+}

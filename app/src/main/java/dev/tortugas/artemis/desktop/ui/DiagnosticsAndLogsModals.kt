@@ -41,6 +41,7 @@ import androidx.compose.ui.window.DialogProperties
 import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
 import dev.tortugas.artemis.desktop.bridge.DesktopLogBuffer
 import dev.tortugas.artemis.desktop.bridge.DesktopWindowController
+import dev.tortugas.artemis.desktop.bridge.SystemKeyCaptureHelper
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.HostSummary
 import dev.tortugas.artemis.desktop.ui.components.DesktopIcons
@@ -91,6 +92,10 @@ fun DiagnosticsModal(
                     if (devicesState.gamepadCount > 0) append("${devicesState.gamepadCount}× Gamepad")
                     if (isEmpty()) append("None detected")
                 }.trim())
+                DiagRow(
+                    "System Key Capture (Meta)",
+                    if (SystemKeyCaptureHelper.isKeyboardServiceEnabled(context)) "Enabled" else "Setup Required"
+                )
             }
         }
     }

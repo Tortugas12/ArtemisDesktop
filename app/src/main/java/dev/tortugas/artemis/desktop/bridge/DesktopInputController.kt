@@ -1,5 +1,6 @@
 package dev.tortugas.artemis.desktop.bridge
 
+import android.os.Build
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -17,6 +18,8 @@ import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
 import dev.tortugas.artemis.desktop.domain.InputMode
+import dev.tortugas.artemis.desktop.domain.MetaKeyDisposition
+import dev.tortugas.artemis.desktop.domain.MetaKeyPolicy
 import dev.tortugas.artemis.desktop.domain.ModifierState
 import dev.tortugas.artemis.desktop.domain.ShortcutChordDetector
 
@@ -35,6 +38,7 @@ class DesktopInputController(
     private val pointerHelper = PointerDispatchHelper()
     private var hoverZoneActive = false
     private var overlayOpen = false
+    private var hasWindowFocus = game.hasWindowFocus()
     private var startPressed = false
     private var selectPressed = false
 
@@ -47,6 +51,7 @@ class DesktopInputController(
         pointerReleasedByUser = false
         isGrabbed = grabOverride ?: (mode == InputMode.GAMING_CAPTURED)
         pointerHelper.reset()
+        if (mode == InputMode.GAMING_CAPTURED) conn?.let(::flushMetaKeys)
         updateCaptureAndCursor(prefs)
     }
 
@@ -70,6 +75,7 @@ class DesktopInputController(
     }
 
     fun onWindowFocusChanged(hasFocus: Boolean, prefs: DesktopPreferences) {
+        hasWindowFocus = hasFocus
         if (hasFocus) updateCaptureAndCursor(prefs)
         else { pointerHelper.reset(); onCaptureStateChanged(false) }
     }
@@ -79,7 +85,6 @@ class DesktopInputController(
         if (shouldCapture) {
             streamContainer.requestPointerCapture()
             windowController.applyCursorVisibility(streamContainer, hideLocalCursor = true)
-            game.setMetaKeyCaptureState(prefs.captureSystemKeysInGaming)
         } else {
             streamContainer.releasePointerCapture()
             val hideCursor = !pointerReleasedByUser &&
@@ -87,7 +92,9 @@ class DesktopInputController(
                 inputMode == InputMode.DESKTOP_ABSOLUTE &&
                 prefs.cursorBehavior == CursorBehavior.HIDE_LOCAL_IN_DESKTOP
             windowController.applyCursorVisibility(streamContainer, hideLocalCursor = hideCursor)
-            game.setMetaKeyCaptureState(false)
+        }
+        if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
+            game.setMetaKeyCaptureState(!overlayOpen && (inputMode == InputMode.GAMING_CAPTURED || !pointerReleasedByUser))
         }
         onCaptureStateChanged(shouldCapture)
     }
@@ -100,28 +107,69 @@ class DesktopInputController(
             (src and InputDevice.SOURCE_CLASS_POSITION) != 0 ||
             src == InputDevice.SOURCE_MOUSE_RELATIVE
         if (!isPointer) return false
-        updateTopCenterHover(event)
+        updateTopCenterHover(event.x, event.y)
         if (overlayOpen) return false
         if (pointerReleasedByUser || isGrabbed) return true
 
         val connection = conn ?: return true
-        if (event.actionMasked == MotionEvent.ACTION_SCROLL) { pointerHelper.dispatchScrollAxes(connection, event); return true }
-        val w = streamContainer.width; val h = streamContainer.height
-        if (w > 0 && h > 0) {
-            connection.sendMousePosition(event.x.coerceIn(0f, w.toFloat()).toInt().toShort(), event.y.coerceIn(0f, h.toFloat()).toInt().toShort(), w.toShort(), h.toShort())
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
+            pointerHelper.dispatchScrollAxes(connection, event)
+            return true
         }
-        pointerHelper.dispatchButtons(connection, event.buttonState)
+        dispatchAbsolutePointer(connection, event.x, event.y, event.buttonState)
         return true
     }
 
     fun handleTouch(view: View, event: MotionEvent): Boolean {
         hardwareMonitor.reportInputEvent(event)
         if (overlayOpen) return false
-        val isMouseOrTouchpad = (event.pointerCount > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) ||
-            InputDeviceClassifier.isTouchpadSource(event.source)
-        if (!isMouseOrTouchpad) return false
-        if (pointerReleasedByUser) return true
-        return handleGenericMotion(event, DesktopPrefsRepository.getInstance(game).current)
+        val isPointerTouch = InputDeviceClassifier.isMouseSource(event.source) ||
+            InputDeviceClassifier.isTouchpadSource(event.source) ||
+            (event.pointerCount > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE)
+        if (!isPointerTouch) return false
+        if (pointerReleasedByUser || isGrabbed) return true
+
+        val connection = conn ?: return true
+        val prefs = DesktopPrefsRepository.getInstance(game).current
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            when (event.classification) {
+                MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE -> {
+                    pointerHelper.dispatchTwoFingerSwipe(connection, event, prefs, game.resources.displayMetrics.density)
+                    return true
+                }
+                MotionEvent.CLASSIFICATION_PINCH,
+                4 /* MotionEvent.CLASSIFICATION_MULTI_FINGER_SWIPE (@hide in SDK 36) */ -> {
+                    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        pointerHelper.resetDesktopScroll()
+                    }
+                    return true
+                }
+            }
+        }
+
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            pointerHelper.resetDesktopScroll()
+        }
+        val x = if (view === streamContainer) event.x else event.x - streamContainer.x
+        val y = if (view === streamContainer) event.y else event.y - streamContainer.y
+        updateTopCenterHover(x, y)
+        dispatchAbsolutePointer(connection, x, y, event.buttonState)
+        return true
+    }
+
+    private fun dispatchAbsolutePointer(connection: NvConnection, x: Float, y: Float, buttonState: Int) {
+        val w = streamContainer.width
+        val h = streamContainer.height
+        if (w > 0 && h > 0) {
+            connection.sendMousePosition(
+                x.coerceIn(0f, w.toFloat()).toInt().toShort(),
+                y.coerceIn(0f, h.toFloat()).toInt().toShort(),
+                w.toShort(),
+                h.toShort()
+            )
+        }
+        pointerHelper.dispatchButtons(connection, buttonState)
     }
 
     fun handleCapturedPointer(event: MotionEvent, prefs: DesktopPreferences): Boolean {
@@ -148,7 +196,22 @@ class DesktopInputController(
         val src = event.source
         if ((src == InputDevice.SOURCE_MOUSE || src == InputDevice.SOURCE_MOUSE_RELATIVE) && event.keyCode == KeyEvent.KEYCODE_BACK) return true
         if (overlayOpen) return false
-        if (inputMode == InputMode.DESKTOP_ABSOLUTE && (event.keyCode == KeyEvent.KEYCODE_META_LEFT || event.keyCode == KeyEvent.KEYCODE_META_RIGHT)) return false
+
+        val isCaptured = !pointerReleasedByUser && isGrabbed
+        when (MetaKeyPolicy.resolve(
+            keyCode = event.keyCode,
+            isMetaModifierPressed = event.isMetaPressed,
+            hasWindowFocus = hasWindowFocus || game.hasWindowFocus(),
+            overlayOpen = overlayOpen,
+            inputMode = inputMode,
+            isFullscreen = !game.isInMultiWindowMode,
+            isPointerCaptured = isCaptured,
+            pointerReleasedByUser = pointerReleasedByUser
+        )) {
+            MetaKeyDisposition.PASS_TO_OS -> return false
+            MetaKeyDisposition.SWALLOW_LOCKOUT -> return true
+            MetaKeyDisposition.SEND_TO_HOST, null -> Unit
+        }
 
         val connection = conn ?: return false
         val translator = keyboardTranslator ?: return false
@@ -175,10 +238,10 @@ class DesktopInputController(
         if (down && event.repeatCount == 0 && startPressed && selectPressed) onShortcutAction(DesktopShortcutAction.OPEN_QUICK_MENU)
     }
 
-    private fun updateTopCenterHover(event: MotionEvent) {
+    private fun updateTopCenterHover(x: Float, y: Float) {
         val width = streamContainer.width.takeIf { it > 0 } ?: return
         val thresholdPx = 12f * game.resources.displayMetrics.density
-        val inZone = event.y <= thresholdPx && event.x in (width * 0.32f)..(width * 0.68f)
+        val inZone = y <= thresholdPx && x in (width * 0.32f)..(width * 0.68f)
         if (inZone != hoverZoneActive) { hoverZoneActive = inZone; onTopCenterHoverChanged(inZone) }
     }
 
@@ -191,6 +254,11 @@ class DesktopInputController(
         return mod.toByte()
     }
 
+    private fun flushMetaKeys(connection: NvConnection) {
+        connection.sendKeyboardInput(0x5B.toShort(), KeyboardPacket.KEY_UP, 0.toByte(), 0.toByte())
+        connection.sendKeyboardInput(0x5C.toShort(), KeyboardPacket.KEY_UP, 0.toByte(), 0.toByte())
+    }
+
     private fun flushHostModifiers(connection: NvConnection) {
         for (vk in MODIFIER_VKS) {
             connection.sendKeyboardInput(vk, KeyboardPacket.KEY_UP, 0.toByte(), 0.toByte())
@@ -201,7 +269,8 @@ class DesktopInputController(
         private val MODIFIER_VKS = shortArrayOf(
             0xA0.toShort(), 0xA1.toShort(),
             0xA2.toShort(), 0xA3.toShort(),
-            0xA4.toShort(), 0xA5.toShort()
+            0xA4.toShort(), 0xA5.toShort(),
+            0x5B.toShort(), 0x5C.toShort()
         )
     }
 }

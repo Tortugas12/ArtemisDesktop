@@ -161,13 +161,12 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     }
 
     fun onPerfTextUpdate(rawText: String) {
+        if (!_hudState.value.statsHudVisible) return
         val fps = Regex("FPS[:\\s]+(\\d+)", RegexOption.IGNORE_CASE).find(rawText)?.groupValues?.getOrNull(1)?.toIntOrNull()
         val dec = Regex("(\\d+(?:\\.\\d+)?)\\s*ms", RegexOption.IGNORE_CASE).find(rawText)?.groupValues?.getOrNull(1)?.toFloatOrNull()
         val cur = _hudState.value.stats
-        _hudState.value = _hudState.value.copy(stats = cur.copy(
-            fps = fps ?: cur.fps, decodeLatencyMs = dec ?: cur.decodeLatencyMs,
-            codecLabel = prefsRepo.current.videoCodec.name, resolutionLabel = "${game.streamWidth}x${game.streamHeight}"
-        ))
+        val next = cur.copy(fps = fps ?: cur.fps, decodeLatencyMs = dec ?: cur.decodeLatencyMs, codecLabel = prefsRepo.current.videoCodec.name, resolutionLabel = "${game.streamWidth}x${game.streamHeight}")
+        if (next != cur) _hudState.value = _hudState.value.copy(stats = next)
     }
 
     fun detach() {

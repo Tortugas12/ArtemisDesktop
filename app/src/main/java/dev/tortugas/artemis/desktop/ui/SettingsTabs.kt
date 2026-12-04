@@ -17,14 +17,24 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.limelight.BuildConfig
 import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
+import dev.tortugas.artemis.desktop.bridge.SystemKeyCaptureHelper
 import dev.tortugas.artemis.desktop.domain.AudioChannelConfig
 import dev.tortugas.artemis.desktop.domain.CursorBehavior
 import dev.tortugas.artemis.desktop.domain.DesktopLaunchContract
@@ -93,8 +103,51 @@ fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, 
         SettingSwitchRow("Hide Local Cursor in Desktop Mode", "Uses PointerIcon.TYPE_NULL over stream to avoid double cursor", prefs.cursorBehavior == CursorBehavior.HIDE_LOCAL_IN_DESKTOP) {
             onUpdate(prefs.copy(cursorBehavior = if (it) CursorBehavior.HIDE_LOCAL_IN_DESKTOP else CursorBehavior.SHOW_LOCAL_IN_DESKTOP))
         }
-        SettingSwitchRow("Capture System Keys in Gaming Mode", "Forwards Alt+Tab, Meta, and Esc directly to host", prefs.captureSystemKeysInGaming) {
-            onUpdate(prefs.copy(captureSystemKeysInGaming = it))
+        val context = LocalContext.current
+        val lifecycleOwner = LocalLifecycleOwner.current
+        var metaCaptureEnabled by remember { mutableStateOf(SystemKeyCaptureHelper.isKeyboardServiceEnabled(context)) }
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    metaCaptureEnabled = SystemKeyCaptureHelper.isKeyboardServiceEnabled(context)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(NocturneColors.CardSurface)
+                .border(1.dp, NocturneColors.HairlineBorder, RoundedCornerShape(10.dp))
+                .padding(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("System Key Capture (Meta Key)", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
+                    Text(
+                        text = if (metaCaptureEnabled) "Enabled" else "Setup Required",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (metaCaptureEnabled) NocturneColors.StatusOnline else NocturneColors.AccentGaming
+                    )
+                }
+                Text(
+                    text = "Gaming Mode locks out Meta to prevent accidental launcher pops. Desktop Mode sends Meta to the host (or Googlebook OS when windowed and pointer-released).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NocturneColors.TextSecondary
+                )
+                ModalButton(
+                    label = if (metaCaptureEnabled) "Manage Accessibility Service" else "Enable in Accessibility Settings",
+                    accent = if (metaCaptureEnabled) NocturneColors.AccentDesktop else NocturneColors.AccentGaming
+                ) {
+                    SystemKeyCaptureHelper.openAccessibilitySettings(context)
+                }
+            }
         }
         SettingSwitchRow("Gamepad Rumble & Multi-Controller", "Supports USB, Bluetooth, and 2.4G controllers", prefs.gamepadRumbleEnabled && prefs.multiControllerEnabled) {
             onUpdate(prefs.copy(gamepadRumbleEnabled = it, multiControllerEnabled = it))

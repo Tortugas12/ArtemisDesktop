@@ -1,13 +1,25 @@
 package dev.tortugas.artemis.desktop
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import com.limelight.KeyboardAccessibilityService
 import com.limelight.computers.ComputerManagerListener
 import com.limelight.computers.ComputerManagerService
+import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.http.ComputerDetails
+import com.limelight.nvstream.input.MouseButtonPacket
 import dev.tortugas.artemis.desktop.bridge.ComputerServiceBridge
 import dev.tortugas.artemis.desktop.bridge.DesktopSessionHost
+import dev.tortugas.artemis.desktop.bridge.HardwareDeviceMonitor
+import dev.tortugas.artemis.desktop.bridge.PointerDispatchHelper
+import dev.tortugas.artemis.desktop.bridge.SystemKeyCaptureHelper
+import dev.tortugas.artemis.desktop.domain.ActiveInputSource
 import dev.tortugas.artemis.desktop.domain.AppEntry
 import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
 import dev.tortugas.artemis.desktop.domain.DesktopResult
@@ -449,5 +461,115 @@ class DesktopBridgeTests {
         Mockito.verify(mockBinder, Mockito.times(1)).invalidateStateForComputer("host-1")
 
         bridge.stopAndUnbind()
+    }
+
+    @Test
+    fun `systemKeyCaptureHelper detects enabled keyboard accessibility service across full and short component formats`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val resolver = context.contentResolver
+        val component = ComponentName(context, KeyboardAccessibilityService::class.java)
+
+        Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
+        assertFalse(SystemKeyCaptureHelper.isKeyboardServiceEnabled(context))
+
+        Settings.Secure.putString(
+            resolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            "com.example.other/com.example.other.OtherService"
+        )
+        assertFalse(SystemKeyCaptureHelper.isKeyboardServiceEnabled(context))
+
+        Settings.Secure.putString(
+            resolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            "com.example.other/com.example.other.OtherService:${component.flattenToString()}"
+        )
+        assertTrue(SystemKeyCaptureHelper.isKeyboardServiceEnabled(context))
+
+        Settings.Secure.putString(
+            resolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            component.flattenToShortString()
+        )
+        assertTrue(SystemKeyCaptureHelper.isKeyboardServiceEnabled(context))
+    }
+
+    @Test
+    fun `pointerDispatchHelper tracks button transitions, dispatches two-finger swipes, and clears state on reset`() {
+        val conn = Mockito.mock(NvConnection::class.java)
+        val helper = PointerDispatchHelper()
+
+        // Left Down -> Right Down -> Left Up
+        helper.dispatchButtons(conn, MotionEvent.BUTTON_PRIMARY)
+        helper.dispatchButtons(conn, MotionEvent.BUTTON_PRIMARY or MotionEvent.BUTTON_SECONDARY)
+        helper.dispatchButtons(conn, MotionEvent.BUTTON_SECONDARY)
+
+        val inOrder = Mockito.inOrder(conn)
+        inOrder.verify(conn).sendMouseButtonDown(MouseButtonPacket.BUTTON_LEFT)
+        inOrder.verify(conn).sendMouseButtonDown(MouseButtonPacket.BUTTON_RIGHT)
+        inOrder.verify(conn).sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT)
+
+        // reset() clears lastButtonState so re-pressing Left after reconnect emits Left Down again
+        helper.reset()
+        helper.dispatchButtons(conn, MotionEvent.BUTTON_PRIMARY)
+        Mockito.verify(conn, Mockito.times(2)).sendMouseButtonDown(MouseButtonPacket.BUTTON_LEFT)
+
+        // Two-finger swipe emits high-res scroll honoring naturalScroll and resets cleanly on ACTION_UP / reset()
+        val prefsNatural = DesktopPreferences(naturalScroll = true)
+        val down = MotionEvent.obtain(0L, 10L, MotionEvent.ACTION_DOWN, 100f, 100f, 0)
+        val move1 = MotionEvent.obtain(0L, 20L, MotionEvent.ACTION_MOVE, 100f, 110f, 0)
+        val up = MotionEvent.obtain(0L, 30L, MotionEvent.ACTION_UP, 100f, 110f, 0)
+        try {
+            helper.dispatchTwoFingerSwipe(conn, down, prefsNatural, displayDensity = 2f)
+            helper.dispatchTwoFingerSwipe(conn, move1, prefsNatural, displayDensity = 2f)
+            // dy = +10, density = 2 -> (10 / 2) * 12 = +60
+            Mockito.verify(conn).sendMouseHighResScroll(60.toShort())
+
+            helper.dispatchTwoFingerSwipe(conn, up, prefsNatural, displayDensity = 2f)
+            helper.reset()
+
+            // After ACTION_UP / reset(), next move at distant coords re-anchors without jumping
+            val moveAfterReset = MotionEvent.obtain(0L, 40L, MotionEvent.ACTION_MOVE, 500f, 500f, 0)
+            try {
+                helper.dispatchTwoFingerSwipe(conn, moveAfterReset, prefsNatural, displayDensity = 2f)
+                Mockito.verifyNoMoreInteractions(conn)
+            } finally {
+                moveAfterReset.recycle()
+            }
+        } finally {
+            down.recycle()
+            move1.recycle()
+            up.recycle()
+        }
+    }
+
+    @Test
+    fun `hardwareDeviceMonitor detects source changes and clears hot-path cache on refreshDevices and stop`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val monitor = HardwareDeviceMonitor(context)
+        monitor.start()
+
+        val keyEvent = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A).apply {
+            source = InputDevice.SOURCE_KEYBOARD
+        }
+        monitor.reportInputEvent(keyEvent)
+        assertEquals(ActiveInputSource.KEYBOARD, monitor.state.value.activeSource)
+
+        monitor.refreshDevices()
+
+        val mouseEvent = MotionEvent.obtain(0L, 10L, MotionEvent.ACTION_HOVER_MOVE, 10f, 10f, 0).apply {
+            source = InputDevice.SOURCE_MOUSE
+        }
+        try {
+            monitor.reportInputEvent(mouseEvent)
+            assertEquals(ActiveInputSource.MOUSE, monitor.state.value.activeSource)
+
+            // Same event hits fast-path cache without changing state; stop() resets cache cleanly
+            monitor.stop()
+            monitor.reportInputEvent(keyEvent)
+            assertEquals(ActiveInputSource.KEYBOARD, monitor.state.value.activeSource)
+        } finally {
+            mouseEvent.recycle()
+        }
     }
 }

@@ -1,24 +1,68 @@
 # Artemis Desktop
 
-**A desktop-native remote gaming and remote desktop client for Googlebook OS (Android 17), tuned for Snapdragon X Elite and built to pair with Vibepollo and Apollo.**
+**Your Windows PC, right inside a window on your Googlebook—fast enough for 120 Hz gaming, natural enough to forget it's streaming.**
 
-Artemis Desktop is a standalone fork of [Artemis (`ClassicOldSong/moonlight-android`)](https://github.com/ClassicOldSong/moonlight-android) that preserves its battle-tested streaming engine and virtual display protocol while replacing the mobile UI and input pipeline with a ground-up desktop and gamepad experience.
+Most remote streaming apps on Android feel like phone apps stretched onto a laptop screen. You fight mobile menus, wrestle with double cursors, accidentally pop open your launcher mid-boss-fight, or watch your desktop stretch awkwardly every time you resize a window.
 
-## Why Artemis Desktop?
+**Artemis Desktop** is built to feel like a native desktop app from the moment you open it. Forked from the rock-solid streaming engine of [Artemis (`ClassicOldSong/moonlight-android`)](https://github.com/ClassicOldSong/moonlight-android) and tuned for the **HP Googlebook 14 (Googlebook OS / Android 17, Snapdragon X Elite)** paired with **Vibepollo** or **Apollo**, it strips away the mobile clutter and gives you a quiet, glass-styled desktop studio that gets out of your way.
 
-* **Separate Stream Windows & Live Session Control:** Every stream launches in its own independent desktop window so closing a session with **X** never closes the main library window—and active host sessions show a live **Running** badge with instant **Resume** and verified **Quit Active Session** controls.
-* **Seamless Fullscreen & Auto-Resize Virtual Display:** Toggle native Android Desktop Windowing fullscreen on the first press (`Ctrl+Alt+Shift+F`) and automatically reconnect-resize Vibepollo's Virtual Display (~550ms debounce) when switching to windowed mode or drag-resizing—without dropping your session.
-* **True Pointer Release & Constant 1:1 Mouse Speed:** Automatically picks **Desktop Mode** or **Gaming Mode**, supports true local cursor release (`Ctrl+Alt+Shift+Z`) without legacy pointer-capture interference, and normalizes relative mouse/trackpad deltas for display density.
-* **Studio Split-View ("Nocturne Glass & Ember"):** A spacious 3-column glowing artwork grid paired with a frosted-glass **Launch Inspector** drawer, full-height sidebar with **Library / Settings / Diagnostics / Logs**, and an auto-fading gamepad glyph bar.
-* **Snapdragon X Elite (`arm64-v8a`) & OdinDeck Ready:** Out-of-the-box 4K120 / AV1 / HEVC 10-bit HDR / Qualcomm ULL defaults and a frozen `artemisdesktop://launch?...` deep-link contract.
+---
 
-## Documentation
+## What It Feels Like to Use
 
-* **[Setup, Building & Host Permissions (`docs/SETUP_AND_BUILDING.md`)](docs/SETUP_AND_BUILDING.md)** — Repository setup, unit-test validation, CI release signing, rebranding via `gradle.properties`, and Vibepollo/Apollo client permissions.
-* **[Controls, Shortcuts & Remote Desktop Guide (`docs/CONTROLS_AND_SHORTCUTS.md`)](docs/CONTROLS_AND_SHORTCUTS.md)** — Separate stream windows, auto-resize Virtual Display, Desktop vs. Gaming input modes, true pointer release, and Moonlight-PC keyboard chords.
-* **[OdinDeck & Deep-Link Integration (`docs/ODINDECK_INTEGRATION.md`)](docs/ODINDECK_INTEGRATION.md)** — Frozen `artemisdesktop://launch` URI specification, query parameters, and ADB verification commands.
-* **[Architecture & Engineering Contract (`ARCHITECTURE.md`)](ARCHITECTURE.md)** — Layer boundaries, zero-JNI-mutation upstream strategy, state ownership, and UI cohesion invariants.
+* **Every stream gets its own window.** Launch your Windows desktop or a game and it opens in its own independent window. You can resize it, snap it to half your screen, or close it with **X** without closing the Artemis Desktop library.
+* **Resizing actually resizes Windows.** Drag the stream window to a new size or pop out of fullscreen, pause for half a second, and Artemis Desktop quietly reconnects Vibepollo's Virtual Display to match your window pixel-for-pixel—no tiny blurry text or black bars.
+* **Desktop work feels like a real laptop.** Two-finger scrolling on your trackpad works smoothly, dragging scrollbars or highlighting text updates in real time, and copying text on your Googlebook lets you paste it straight into Windows (and back again).
+* **Gaming mode stays locked in.** Switch to Gaming Mode and your mouse locks in for 3D camera control, your trackpad and mouse speed stay consistent at any display scale, and the Meta/Search key is completely locked out so a stray thumb never kicks you out of a match.
+* **Built for mouse, keyboard, *and* controller.** Browse your library with a trackpad (including hover quick-actions and right-click menus) or pick up a controller and watch the bottom glyph bar appear automatically.
+
+---
+
+## Handy Tips & Everyday Controls
+
+A few small habits make Artemis Desktop feel effortless right out of the box:
+
+* **Closing a window doesn't quit your game.** Clicking **X** on the stream window (or pressing `Ctrl+Alt+Shift+Q`) only disconnects your screen—your app keeps running safely on your PC. Back in the library, you'll see a glowing **Running** badge where you can click **Resume** to jump straight back in, or **Quit Active Session** to actually close it on the host.
+* **Peek at the Command Island anytime.** Rest your cursor at the very top-center edge of the stream for a split second (or press `Ctrl+Alt+Shift+X`) to drop down the floating **Command Island** for one-click Mode switching, Fullscreen, `Ctrl+Alt+Del`, `Win Key`, Clipboard sync, and Vibepollo Server Commands.
+* **Save your favorite launch setup per app.** Click any app card to open the **Launch Inspector** on the right, pick Desktop or Gaming mode, New Window or Fullscreen, and Virtual Display On/Off, then tick **Save as default for this app**. Next time, just double-click the card.
+* **One-time 10-second setup for the Meta key.** To stop Googlebook OS from hijacking your Meta/Launcher key, open **Settings → Input** and tap **Enable in Accessibility Settings** to turn on **Artemis Desktop Keyboard**. After that:
+  * **Gaming Mode:** Meta (and combos like `Win+D`) are completely locked out—neither Googlebook OS nor Windows will pop a menu.
+  * **Desktop Mode (Fullscreen, Captured, or Windowed while active):** Meta goes straight to Windows (Start menu, `Win+E`, `Win+Shift+S`, etc.).
+  * **Desktop Mode (Windowed after pressing `Ctrl+Alt+Shift+Z`):** Meta opens your Googlebook OS launcher as usual.
+
+### Essential Keyboard Shortcuts
+
+Every shortcut automatically releases any held modifier keys on your PC so nothing ever gets stuck.
+
+| Shortcut | What It Does |
+| :--- | :--- |
+| **`Ctrl + Alt + Shift + M`** | Switch between **Desktop Mode** and **Gaming Mode** |
+| **`Ctrl + Alt + Shift + F`** | Toggle **Fullscreen** ↔ **Windowed** |
+| **`Ctrl + Alt + Shift + Z`** | Release your cursor back to Googlebook OS (press again to resume) |
+| **`Ctrl + Alt + Shift + X`** | Open the floating **Command Island** |
+| **`Ctrl + Alt + Shift + S`** | Toggle the compact live **Performance Stats HUD** |
+| **`Ctrl + Alt + Shift + Q`** | Disconnect the stream cleanly (leaves the app running on your PC) |
+| **`Start + Select`** *(Gamepad)* | Open the **Command Island** from a controller |
+
+---
+
+## Step-by-Step Setup & Integration Guides
+
+Every feature has its own dedicated, step-by-step setup, testing, and troubleshooting guide under `docs/`:
+
+| Guide | What's Inside |
+| :--- | :--- |
+| **[1. Installing, Building & Rebranding](docs/integrations/setup-and-building.md)** | Installing the APK on your Googlebook, cloning and testing locally on Windows or Linux, automated GitHub Actions builds, and rebranding via `gradle.properties`. |
+| **[2. Pairing & Configuring Vibepollo / Apollo](docs/integrations/vibepollo-host.md)** | First-time PIN/OTP pairing, exact host permissions checklist, Wake-on-LAN (WoL), and verified session Resume/Quit. |
+| **[3. Trackpad, Input Modes & Meta Key Setup](docs/integrations/meta-key-and-input-modes.md)** | Enabling the **Artemis Desktop Keyboard** Accessibility Service, Desktop vs. Gaming Mode, 2-finger scroll & drag, external mice, and gamepads. |
+| **[4. Windowing, Auto-Resize & Virtual Display](docs/integrations/windowing-and-virtual-display.md)** | Separate stream windows, native Fullscreen toggling, 550ms auto-resize reconnects, per-app defaults, and Snapdragon X Elite AV1/HEVC/HDR10 tuning. |
+| **[5. Two-Way Clipboard, Command Island & Logs](docs/integrations/clipboard-and-command-island.md)** | Automatic SHA-256 loop-safe clipboard sync, top-center Command Island, Server Commands, and using Diagnostics & Logs to troubleshoot issues. |
+| **[6. OdinDeck & Deep-Link Integration](docs/integrations/odindeck-deep-links.md)** | Frozen `artemisdesktop://launch?...` URI specification, query parameters, copy-paste ADB test commands, and returning focus to your launcher. |
+| **[Quick Controls & Shortcuts Reference](docs/CONTROLS_AND_SHORTCUTS.md)** | Compact single-page cheat sheet for all modes, gestures, and keyboard chords. |
+| **[Architecture & Engineering Contract](ARCHITECTURE.md)** | Layer boundaries, zero-JNI upstream fork strategy, and technical invariants for contributors. |
+
+---
 
 ## License
 
-Artemis Desktop is licensed under the **GNU General Public License v3.0 (GPLv3)**, inheriting the license of upstream [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) and [Artemis (`ClassicOldSong/moonlight-android`)](https://github.com/ClassicOldSong/moonlight-android). See `LICENSE.txt` for details.
+Artemis Desktop is open-source software licensed under the **GNU General Public License v3.0 (GPLv3)**, inheriting the license of upstream [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) and [Artemis (`ClassicOldSong/moonlight-android`)](https://github.com/ClassicOldSong/moonlight-android). See [`LICENSE.txt`](LICENSE.txt) for the full text.

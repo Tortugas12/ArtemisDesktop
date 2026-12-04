@@ -29,6 +29,9 @@ class HardwareDeviceMonitor(context: Context) {
     private val inputManager = context.getSystemService(Context.INPUT_SERVICE) as InputManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private var registered = false
+    private var lastDeviceId = Int.MIN_VALUE
+    private var lastEventSource = 0
+    private var lastToolType = Int.MIN_VALUE
 
     private val _state = MutableStateFlow(ConnectedDevicesState())
     val state: StateFlow<ConnectedDevicesState> = _state.asStateFlow()
@@ -49,10 +52,16 @@ class HardwareDeviceMonitor(context: Context) {
     fun stop() {
         if (!registered) return
         registered = false
+        lastDeviceId = Int.MIN_VALUE
+        lastEventSource = 0
+        lastToolType = Int.MIN_VALUE
         inputManager.unregisterInputDeviceListener(listener)
     }
 
     fun refreshDevices() {
+        lastDeviceId = Int.MIN_VALUE
+        lastEventSource = 0
+        lastToolType = Int.MIN_VALUE
         val descriptors = inputManager.inputDeviceIds.toList().mapNotNull { id ->
             val dev = inputManager.getInputDevice(id) ?: return@mapNotNull null
             if (dev.isVirtual) return@mapNotNull null
@@ -91,8 +100,15 @@ class HardwareDeviceMonitor(context: Context) {
     }
 
     fun reportInputEvent(event: InputEvent) {
-        val device = event.device
         val sources = event.source
+        val devId = event.deviceId
+        val toolType = if (event is MotionEvent && event.pointerCount > 0) event.getToolType(0) else Int.MIN_VALUE
+        if (devId == lastDeviceId && sources == lastEventSource && toolType == lastToolType) return
+        lastDeviceId = devId
+        lastEventSource = sources
+        lastToolType = toolType
+
+        val device = event.device
         val isExternal = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && (device?.isExternal == true)
 
         val detected = when {

@@ -3457,13 +3457,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouch(View view, MotionEvent event) {
-        if (desktopSessionHost != null && desktopSessionHost.onTouch(view, event)) return true;
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
             // Tell the OS not to buffer input events for us
             //
             // NB: This is still needed even when we call the newer requestUnbufferedDispatch()!
             view.requestUnbufferedDispatch(event);
         }
+        if (desktopSessionHost != null && desktopSessionHost.onTouch(view, event)) return true;
 
         return handleMotionEvent(view, event);
     }

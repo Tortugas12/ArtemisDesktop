@@ -23,25 +23,20 @@ public class KeyboardAccessibilityService extends AccessibilityService {
         int action = event.getAction();
         int keyCode = event.getKeyCode();
 //        Toast.makeText(getApplicationContext(),"scancode:"+event.getScanCode()+",code:"+event.getKeyCode(),Toast.LENGTH_LONG).show();
-        //主要解决系统自带快捷键在pc端无法使用问题 home键 scancode=172 code- 3
-        if (Game.instance != null && Game.instance.connected && !BLACKLIST_KEYS.contains(keyCode)) {
-
+        if (Game.instance != null
+                && Game.instance.connected
+                && Game.instance.hasWindowFocus()
+                && !BLACKLIST_KEYS.contains(keyCode)) {
             if (action == KeyEvent.ACTION_DOWN) {
-                //fix 小米平板esc键按钮映射错误 KEYCODE_BACK=4
-                if(event.getScanCode()==1){
-                    Game.instance.handleKeyDown(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE));
-                    return true;
+                if (event.getScanCode() == 1) {
+                    return Game.instance.handleKeyDown(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE));
                 }
-                Game.instance.handleKeyDown(event);
-                return true;
+                return Game.instance.handleKeyDown(event);
             } else if (action == KeyEvent.ACTION_UP) {
-                //fix 小米平板esc键按钮映射错误 KEYCODE_BACK=4
-                if(event.getScanCode()==1){
-                    Game.instance.handleKeyUp(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE));
-                    return true;
+                if (event.getScanCode() == 1) {
+                    return Game.instance.handleKeyUp(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE));
                 }
-                Game.instance.handleKeyUp(event);
-                return true;
+                return Game.instance.handleKeyUp(event);
             }
         }
 

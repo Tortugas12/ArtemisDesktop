@@ -10,11 +10,15 @@ import dev.tortugas.artemis.desktop.domain.DesktopLaunchRequest
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
 import dev.tortugas.artemis.desktop.domain.DesktopResult
+import dev.tortugas.artemis.desktop.domain.DesktopScrollTracker
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
+import dev.tortugas.artemis.desktop.domain.HighResScrollDelta
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.InputSourceFlags
 import dev.tortugas.artemis.desktop.domain.LaunchModeHint
+import dev.tortugas.artemis.desktop.domain.MetaKeyDisposition
+import dev.tortugas.artemis.desktop.domain.MetaKeyPolicy
 import dev.tortugas.artemis.desktop.domain.ModifierState
 import dev.tortugas.artemis.desktop.domain.PointerScaler
 import dev.tortugas.artemis.desktop.domain.ShortcutChordDetector
@@ -338,5 +342,240 @@ class DesktopDomainTests {
         assertFalse(updated.resolveVirtualDisplay(app))
         assertEquals(WindowMode.WINDOWED, updated.resolveWindowMode(app, override = WindowMode.WINDOWED))
         assertTrue(updated.resolveVirtualDisplay(app, override = true))
+    }
+
+    @Test
+    fun `meta key policy enforces gaming lockout, desktop host routing, and windowed released OS passthrough`() {
+        // Non-Meta ordinary key returns null
+        assertNull(
+            MetaKeyPolicy.resolve(
+                keyCode = DesktopKeyCodes.KEYCODE_Q,
+                isMetaModifierPressed = false,
+                hasWindowFocus = true,
+                overlayOpen = false,
+                inputMode = InputMode.GAMING_CAPTURED,
+                isFullscreen = true,
+                isPointerCaptured = true,
+                pointerReleasedByUser = false
+            )
+        )
+
+        // Unfocused or Command Island open -> PASS_TO_OS regardless of mode
+        assertEquals(
+            MetaKeyDisposition.PASS_TO_OS,
+            MetaKeyPolicy.resolve(
+                keyCode = MetaKeyPolicy.KEYCODE_META_LEFT,
+                isMetaModifierPressed = false,
+                hasWindowFocus = false,
+                overlayOpen = false,
+                inputMode = InputMode.GAMING_CAPTURED,
+                isFullscreen = true,
+                isPointerCaptured = true,
+                pointerReleasedByUser = false
+            )
+        )
+        assertEquals(
+            MetaKeyDisposition.PASS_TO_OS,
+            MetaKeyPolicy.resolve(
+                keyCode = DesktopKeyCodes.KEYCODE_Q,
+                isMetaModifierPressed = true,
+                hasWindowFocus = true,
+                overlayOpen = true,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                isFullscreen = true,
+                isPointerCaptured = false,
+                pointerReleasedByUser = false
+            )
+        )
+
+        // Gaming Mode -> SWALLOW_LOCKOUT for solo Meta and Meta+D combo
+        assertEquals(
+            MetaKeyDisposition.SWALLOW_LOCKOUT,
+            MetaKeyPolicy.resolve(
+                keyCode = MetaKeyPolicy.KEYCODE_META_RIGHT,
+                isMetaModifierPressed = false,
+                hasWindowFocus = true,
+                overlayOpen = false,
+                inputMode = InputMode.GAMING_CAPTURED,
+                isFullscreen = true,
+                isPointerCaptured = true,
+                pointerReleasedByUser = false
+            )
+        )
+        assertEquals(
+            MetaKeyDisposition.SWALLOW_LOCKOUT,
+            MetaKeyPolicy.resolve(
+                keyCode = 32, // KEYCODE_D
+                isMetaModifierPressed = true,
+                hasWindowFocus = true,
+                overlayOpen = false,
+                inputMode = InputMode.GAMING_CAPTURED,
+                isFullscreen = false,
+                isPointerCaptured = false,
+                pointerReleasedByUser = false
+            )
+        )
+
+        // Desktop Fullscreen -> SEND_TO_HOST (even if pointerReleasedByUser)
+        assertEquals(
+            MetaKeyDisposition.SEND_TO_HOST,
+            MetaKeyPolicy.resolve(
+                keyCode = MetaKeyPolicy.KEYCODE_META_LEFT,
+                isMetaModifierPressed = false,
+                hasWindowFocus = true,
+                overlayOpen = false,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                isFullscreen = true,
+                isPointerCaptured = false,
+                pointerReleasedByUser = true
+            )
+        )
+
+        // Desktop Captured -> SEND_TO_HOST
+        assertEquals(
+            MetaKeyDisposition.SEND_TO_HOST,
+            MetaKeyPolicy.resolve(
+                keyCode = 33, // KEYCODE_E
+                isMetaModifierPressed = true,
+                hasWindowFocus = true,
+                overlayOpen = false,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                isFullscreen = false,
+                isPointerCaptured = true,
+                pointerReleasedByUser = false
+            )
+        )
+
+        // Desktop Windowed Active (pointerReleasedByUser = false) -> SEND_TO_HOST
+        assertEquals(
+            MetaKeyDisposition.SEND_TO_HOST,
+            MetaKeyPolicy.resolve(
+                keyCode = MetaKeyPolicy.KEYCODE_META_LEFT,
+                isMetaModifierPressed = false,
+                hasWindowFocus = true,
+                overlayOpen = false,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                isFullscreen = false,
+                isPointerCaptured = false,
+                pointerReleasedByUser = false
+            )
+        )
+
+        // Desktop Windowed Released (Ctrl+Alt+Shift+Z) -> PASS_TO_OS
+        assertEquals(
+            MetaKeyDisposition.PASS_TO_OS,
+            MetaKeyPolicy.resolve(
+                keyCode = MetaKeyPolicy.KEYCODE_META_LEFT,
+                isMetaModifierPressed = false,
+                hasWindowFocus = true,
+                overlayOpen = false,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                isFullscreen = false,
+                isPointerCaptured = false,
+                pointerReleasedByUser = true
+            )
+        )
+    }
+
+    @Test
+    fun `desktop scroll tracker accumulates high-res deltas, honors naturalScroll, falls back to gesture axes, and resets cleanly`() {
+        val tracker = DesktopScrollTracker()
+
+        // ACTION_DOWN sets anchor and emits ZERO
+        assertEquals(
+            DesktopScrollTracker.ZERO,
+            tracker.onSwipeEvent(
+                isDown = true,
+                isUpOrCancel = false,
+                x = 200f,
+                y = 300f,
+                axisScrollX = 0f,
+                axisScrollY = 0f,
+                displayDensity = 2f,
+                naturalScroll = true
+            )
+        )
+
+        // Small sub-unit movement accumulates across calls (density=2 -> 6 units/px)
+        // dx=0.1 -> +0.6 units (truncates to 0), next dx=0.1 -> total +1.2 -> emits 1, remainder 0.2
+        val step1 = tracker.onSwipeEvent(
+            isDown = false,
+            isUpOrCancel = false,
+            x = 200.1f,
+            y = 300f,
+            axisScrollX = 0f,
+            axisScrollY = 0f,
+            displayDensity = 2f,
+            naturalScroll = true
+        )
+        assertEquals(DesktopScrollTracker.ZERO, step1)
+
+        val step2 = tracker.onSwipeEvent(
+            isDown = false,
+            isUpOrCancel = false,
+            x = 200.2f,
+            y = 300f,
+            axisScrollX = 0f,
+            axisScrollY = 0f,
+            displayDensity = 2f,
+            naturalScroll = true
+        )
+        assertEquals(HighResScrollDelta(hScrollUnits = 1, vScrollUnits = 0), step2)
+
+        // Larger movement with naturalScroll = false inverts sign:
+        // dy = +10 -> (10 / 2) * 12 * (-1) = -60
+        val inverted = tracker.onSwipeEvent(
+            isDown = false,
+            isUpOrCancel = false,
+            x = 200.2f,
+            y = 310f,
+            axisScrollX = 0f,
+            axisScrollY = 0f,
+            displayDensity = 2f,
+            naturalScroll = false
+        )
+        assertEquals(HighResScrollDelta(hScrollUnits = 0, vScrollUnits = -60), inverted)
+
+        // Axis fallback when x/y are stationary: dx = -axisScrollX = +4, dy = -axisScrollY = -2
+        // With naturalScroll = true, density = 2: h = (4/2)*12 = +24, v = (-2/2)*12 = -12
+        val axisFallback = tracker.onSwipeEvent(
+            isDown = false,
+            isUpOrCancel = false,
+            x = 200.2f,
+            y = 310f,
+            axisScrollX = -4f,
+            axisScrollY = 2f,
+            displayDensity = 2f,
+            naturalScroll = true
+        )
+        assertEquals(HighResScrollDelta(hScrollUnits = 24, vScrollUnits = -12), axisFallback)
+
+        // ACTION_UP resets state; next non-down sample re-anchors instead of jumping
+        assertEquals(
+            DesktopScrollTracker.ZERO,
+            tracker.onSwipeEvent(
+                isDown = false,
+                isUpOrCancel = true,
+                x = 200.2f,
+                y = 310f,
+                axisScrollX = 0f,
+                axisScrollY = 0f,
+                displayDensity = 2f,
+                naturalScroll = true
+            )
+        )
+        assertEquals(
+            DesktopScrollTracker.ZERO,
+            tracker.onSwipeEvent(
+                isDown = false,
+                isUpOrCancel = false,
+                x = 900f,
+                y = 900f,
+                axisScrollX = 0f,
+                axisScrollY = 0f,
+                displayDensity = 2f,
+                naturalScroll = true
+            )
+        )
     }
 }

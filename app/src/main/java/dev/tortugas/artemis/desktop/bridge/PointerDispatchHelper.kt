@@ -1,10 +1,12 @@
 package dev.tortugas.artemis.desktop.bridge
 
+import android.os.Build
 import android.view.InputDevice
 import android.view.MotionEvent
 import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.input.MouseButtonPacket
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.DesktopScrollTracker
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
 import dev.tortugas.artemis.desktop.domain.PointerScaler
 import dev.tortugas.artemis.desktop.domain.TouchpadAction
@@ -12,11 +14,50 @@ import dev.tortugas.artemis.desktop.domain.TouchpadCaptureTracker
 
 internal class PointerDispatchHelper {
     private val touchpadTracker = TouchpadCaptureTracker()
+    private val desktopScrollTracker = DesktopScrollTracker()
     private var lastButtonState = 0
 
     fun reset() {
         touchpadTracker.reset()
+        desktopScrollTracker.reset()
         lastButtonState = 0
+    }
+
+    fun resetDesktopScroll() {
+        desktopScrollTracker.reset()
+    }
+
+    fun dispatchTwoFingerSwipe(
+        connection: NvConnection,
+        event: MotionEvent,
+        prefs: DesktopPreferences,
+        displayDensity: Float
+    ) {
+        val action = event.actionMasked
+        val isDown = action == MotionEvent.ACTION_DOWN
+        val isUpOrCancel = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+        val axisX = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            event.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE)
+        } else {
+            0f
+        }
+        val axisY = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            event.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE)
+        } else {
+            0f
+        }
+        val delta = desktopScrollTracker.onSwipeEvent(
+            isDown = isDown,
+            isUpOrCancel = isUpOrCancel,
+            x = event.x,
+            y = event.y,
+            axisScrollX = axisX,
+            axisScrollY = axisY,
+            displayDensity = displayDensity,
+            naturalScroll = prefs.naturalScroll
+        )
+        if (delta.vScrollUnits.toInt() != 0) connection.sendMouseHighResScroll(delta.vScrollUnits)
+        if (delta.hScrollUnits.toInt() != 0) connection.sendMouseHighResHScroll(delta.hScrollUnits)
     }
 
     fun dispatchCaptured(connection: NvConnection, event: MotionEvent, prefs: DesktopPreferences, displayDensity: Float) {
