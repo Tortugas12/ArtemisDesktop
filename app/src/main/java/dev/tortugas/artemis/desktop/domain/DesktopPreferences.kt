@@ -34,6 +34,12 @@ enum class AspectRatioMode(
 }
 
 @Serializable
+enum class DesktopScalingStrategy(val label: String, val shortLabel: String) {
+    VIBEPOLLO_NATIVE_DPI("Vibepollo Native DPI (1:1)", "Vibepollo DPI"),
+    INTEGER_SCALING("Integer Scaling (1x / 2x / 3x)", "Integer")
+}
+
+@Serializable
 enum class AudioChannelConfig(val label: String, val channelCount: Int) {
     STEREO("Stereo (2.0)", 2),
     SURROUND_51("Surround (5.1)", 6),
@@ -54,7 +60,10 @@ data class DesktopPreferences(
     val displayPreset: DisplayPreset = DisplayPreset.AUTO_MATCH_DISPLAY,
     val preferredRefreshRate: Int = 120,
     val aspectRatio: AspectRatioMode = AspectRatioMode.FIT_TO_WINDOW,
-    val desktopUiScalePercent: Int = 100,
+    val fullscreenScalingStrategy: DesktopScalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
+    val fullscreenIntegerScale: Int = 1,
+    val windowedScalingStrategy: DesktopScalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+    val windowedIntegerScale: Int = 1,
     val defaultDesktopAppMode: InputMode = InputMode.DESKTOP_ABSOLUTE,
     val defaultGameMode: InputMode = InputMode.GAMING_CAPTURED,
     val trackpadSensitivity: Float = 1.0f,
@@ -136,10 +145,30 @@ data class DesktopPreferences(
         )
     }
 
+    fun activeScalingStrategy(targetWindowMode: WindowMode): DesktopScalingStrategy =
+        if (targetWindowMode == WindowMode.WINDOWED) windowedScalingStrategy else fullscreenScalingStrategy
+
+    fun activeIntegerScale(targetWindowMode: WindowMode): Int =
+        if (targetWindowMode == WindowMode.WINDOWED) windowedIntegerScale else fullscreenIntegerScale
+
+    fun withScalingForWindowMode(
+        targetWindowMode: WindowMode,
+        strategy: DesktopScalingStrategy,
+        integerScale: Int
+    ): DesktopPreferences {
+        val safeScale = DisplayResolutionCalculator.sanitizeIntegerScale(integerScale)
+        return if (targetWindowMode == WindowMode.WINDOWED) {
+            copy(windowedScalingStrategy = strategy, windowedIntegerScale = safeScale)
+        } else {
+            copy(fullscreenScalingStrategy = strategy, fullscreenIntegerScale = safeScale)
+        }
+    }
+
     fun sanitized(): DesktopPreferences = copy(
         trackpadSensitivity = trackpadSensitivity.coerceIn(0.15f, 3.0f),
         bitrateMbps = bitrateMbps.coerceIn(10, 300),
-        desktopUiScalePercent = DisplayResolutionCalculator.sanitizeUiScale(desktopUiScalePercent),
+        fullscreenIntegerScale = DisplayResolutionCalculator.sanitizeIntegerScale(fullscreenIntegerScale),
+        windowedIntegerScale = DisplayResolutionCalculator.sanitizeIntegerScale(windowedIntegerScale),
         preferredRefreshRate = when (preferredRefreshRate) {
             0, 60, 120 -> preferredRefreshRate
             else -> 120

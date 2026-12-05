@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.DesktopWindowController
 import dev.tortugas.artemis.desktop.domain.AspectRatioMode
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.DesktopScalingStrategy
 import dev.tortugas.artemis.desktop.domain.DisplayPreset
 import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
 import dev.tortugas.artemis.desktop.domain.InputMode
@@ -29,21 +30,20 @@ import dev.tortugas.artemis.desktop.ui.theme.NocturneColors
 fun DisplaySettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences) -> Unit) {
     val context = LocalContext.current
     val probe = remember { DesktopWindowController.detectBestDisplayMode(context) }
-    val desktopOut = DisplayResolutionCalculator.compute(
-        preset = prefs.displayPreset,
-        aspectRatio = prefs.aspectRatio,
-        desktopUiScalePercent = prefs.desktopUiScalePercent,
-        inputMode = InputMode.DESKTOP_ABSOLUTE,
-        panelWidth = probe.width,
-        panelHeight = probe.height
+    val fullscreenOut = DisplayResolutionCalculator.compute(
+        preset = prefs.displayPreset, aspectRatio = prefs.aspectRatio,
+        scalingStrategy = prefs.fullscreenScalingStrategy, integerScale = prefs.fullscreenIntegerScale,
+        inputMode = InputMode.DESKTOP_ABSOLUTE, panelWidth = probe.width, panelHeight = probe.height
+    )
+    val windowedOut = DisplayResolutionCalculator.compute(
+        preset = prefs.displayPreset, aspectRatio = prefs.aspectRatio,
+        scalingStrategy = prefs.windowedScalingStrategy, integerScale = prefs.windowedIntegerScale,
+        inputMode = InputMode.DESKTOP_ABSOLUTE, panelWidth = probe.width, panelHeight = probe.height
     )
     val gamingOut = DisplayResolutionCalculator.compute(
-        preset = prefs.displayPreset,
-        aspectRatio = prefs.aspectRatio,
-        desktopUiScalePercent = prefs.desktopUiScalePercent,
-        inputMode = InputMode.GAMING_CAPTURED,
-        panelWidth = probe.width,
-        panelHeight = probe.height
+        preset = prefs.displayPreset, aspectRatio = prefs.aspectRatio,
+        scalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, integerScale = 1,
+        inputMode = InputMode.GAMING_CAPTURED, panelWidth = probe.width, panelHeight = probe.height
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -63,7 +63,7 @@ fun DisplaySettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences)
 
         SettingSwitchRow(
             "Auto-adjust resolution on window resize",
-            "Resizes Virtual Display to match window bounds (with UI Scale & Aspect Ratio) after dragging",
+            "Resizes Virtual Display to match window bounds (with active scaling & aspect ratio) after dragging",
             prefs.autoResizeOnWindowChange
         ) { onUpdate(prefs.copy(autoResizeOnWindowChange = it)) }
 
@@ -71,16 +71,25 @@ fun DisplaySettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences)
             onUpdate(prefs.copy(displayPreset = it))
         }
 
-        SettingChipGroup(
-            "Desktop UI Scale (Desktop Mode Only)",
-            DisplayResolutionCalculator.SUPPORTED_UI_SCALES,
-            prefs.desktopUiScalePercent,
-            { "${it}%" }
-        ) { onUpdate(prefs.copy(desktopUiScalePercent = it)) }
-
         SettingChipGroup("Aspect Ratio", AspectRatioMode.entries, prefs.aspectRatio, { it.label }) {
             onUpdate(prefs.copy(aspectRatio = it))
         }
+
+        ScalingProfileBlock(
+            title = "Fullscreen Desktop Scaling",
+            strategy = prefs.fullscreenScalingStrategy,
+            integerScale = prefs.fullscreenIntegerScale,
+            onStrategyChange = { onUpdate(prefs.copy(fullscreenScalingStrategy = it)) },
+            onIntegerScaleChange = { onUpdate(prefs.copy(fullscreenIntegerScale = it)) }
+        )
+
+        ScalingProfileBlock(
+            title = "Windowed Desktop Scaling",
+            strategy = prefs.windowedScalingStrategy,
+            integerScale = prefs.windowedIntegerScale,
+            onStrategyChange = { onUpdate(prefs.copy(windowedScalingStrategy = it)) },
+            onIntegerScaleChange = { onUpdate(prefs.copy(windowedIntegerScale = it)) }
+        )
 
         SettingChipGroup("Refresh Rate", listOf(0, 60, 120), prefs.preferredRefreshRate, { if (it == 0) "Auto" else "${it} Hz" }) {
             onUpdate(prefs.copy(preferredRefreshRate = it))
@@ -96,17 +105,32 @@ fun DisplaySettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Effective Virtual Display Output", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
-                Text(
-                    "Desktop Mode: ${desktopOut.label} (${desktopOut.appliedUiScalePercent}% • ${prefs.aspectRatio.shortLabel})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NocturneColors.AccentDesktop
-                )
-                Text(
-                    "Gaming Mode: ${gamingOut.label} (100% preset • ${prefs.aspectRatio.shortLabel})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NocturneColors.AccentGaming
-                )
+                Text("Fullscreen Desktop: ${fullscreenOut.label} (${fullscreenOut.scaleBadge} • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentDesktop)
+                Text("Windowed Desktop: ${windowedOut.label} (${windowedOut.scaleBadge} • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentDesktop)
+                Text("Gaming Mode: ${gamingOut.label} (1:1 preset • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentGaming)
             }
+        }
+    }
+}
+
+@Composable
+private fun ScalingProfileBlock(
+    title: String,
+    strategy: DesktopScalingStrategy,
+    integerScale: Int,
+    onStrategyChange: (DesktopScalingStrategy) -> Unit,
+    onIntegerScaleChange: (Int) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingChipGroup(title, DesktopScalingStrategy.entries, strategy, { it.label }, onStrategyChange)
+        if (strategy == DesktopScalingStrategy.INTEGER_SCALING) {
+            SettingChipGroup(
+                label = "$title Ratio",
+                options = DisplayResolutionCalculator.SUPPORTED_INTEGER_SCALES,
+                selected = integerScale,
+                titleFor = { "${it}x (${it * 100}%)" },
+                onSelect = onIntegerScaleChange
+            )
         }
     }
 }

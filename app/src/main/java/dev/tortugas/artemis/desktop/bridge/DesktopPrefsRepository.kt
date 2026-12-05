@@ -90,10 +90,11 @@ class DesktopPrefsRepository(private val appContext: Context) {
             context: Context,
             prefs: DesktopPreferences,
             inputMode: InputMode = InputMode.DESKTOP_ABSOLUTE,
+            windowMode: WindowMode = prefs.windowMode,
             windowBounds: Pair<Int, Int>? = null
         ) {
             val legacy = PreferenceManager.getDefaultSharedPreferences(context)
-            val computed = resolveTargetResolution(context, prefs, inputMode, windowBounds)
+            val computed = resolveTargetResolution(context, prefs, inputMode, windowMode, windowBounds)
             val targetFps = resolveTargetRefreshRate(context, prefs.preferredRefreshRate)
 
             val videoFormat = when (prefs.videoCodec) {
@@ -136,11 +137,13 @@ class DesktopPrefsRepository(private val appContext: Context) {
             context: Context,
             prefs: DesktopPreferences,
             inputMode: InputMode = InputMode.DESKTOP_ABSOLUTE,
+            windowMode: WindowMode = prefs.windowMode,
             windowBounds: Pair<Int, Int>? = null
         ) = DisplayResolutionCalculator.compute(
             preset = prefs.displayPreset,
             aspectRatio = prefs.aspectRatio,
-            desktopUiScalePercent = prefs.desktopUiScalePercent,
+            scalingStrategy = prefs.activeScalingStrategy(windowMode),
+            integerScale = prefs.activeIntegerScale(windowMode),
             inputMode = inputMode,
             panelWidth = probePanelSize(context).first,
             panelHeight = probePanelSize(context).second,

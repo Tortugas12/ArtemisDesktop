@@ -113,7 +113,8 @@ class DesktopLaunchTrampolineActivity : Activity() {
                     DesktopPrefsRepository.syncToLegacyPrefs(
                         this@DesktopLaunchTrampolineActivity,
                         prefs,
-                        inputMode = resolvedMode
+                        inputMode = resolvedMode,
+                        windowMode = resolvedWindow
                     )
                     if (req.width != null && req.height != null) {
                         DesktopPrefsRepository.saveWindowResolutionForNextLaunch(

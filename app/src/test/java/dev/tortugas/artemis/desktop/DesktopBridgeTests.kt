@@ -42,6 +42,7 @@ import dev.tortugas.artemis.desktop.bridge.DesktopSessionRegistry
 import dev.tortugas.artemis.desktop.domain.DesktopError
 import dev.tortugas.artemis.desktop.domain.AudioChannelConfig
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.DesktopScalingStrategy
 import dev.tortugas.artemis.desktop.domain.DisplayPreset
 import dev.tortugas.artemis.desktop.domain.VideoCodecPref
 import dev.tortugas.artemis.desktop.domain.WindowMode
@@ -620,20 +621,46 @@ class DesktopBridgeTests {
     }
 
     @Test
-    fun `syncToLegacyPrefs applies desktopUiScalePercent only in Desktop Mode and locks legacy video scale mode to fit`() {
+    fun `syncToLegacyPrefs applies per-window-mode scaling only in Desktop Mode and locks legacy video scale mode to fit`() {
         val context: Context = ApplicationProvider.getApplicationContext()
         val prefs = DesktopPreferences(
             displayPreset = DisplayPreset.QHD_1440P,
             aspectRatio = AspectRatioMode.RATIO_21_9,
-            desktopUiScalePercent = 150
+            fullscreenScalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
+            fullscreenIntegerScale = 2,
+            windowedScalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+            windowedIntegerScale = 2
         )
 
-        DesktopPrefsRepository.syncToLegacyPrefs(context, prefs, inputMode = InputMode.DESKTOP_ABSOLUTE)
         val legacy = PreferenceManager.getDefaultSharedPreferences(context)
-        assertEquals("2294x960", legacy.getString("list_resolution", null))
+
+        // Fullscreen Desktop -> VIBEPOLLO_NATIVE_DPI (1:1 -> 3440x1440)
+        DesktopPrefsRepository.syncToLegacyPrefs(
+            context,
+            prefs,
+            inputMode = InputMode.DESKTOP_ABSOLUTE,
+            windowMode = WindowMode.BORDERLESS_FULLSCREEN
+        )
+        assertEquals("3440x1440", legacy.getString("list_resolution", null))
         assertEquals("fit", legacy.getString("list_video_scale_mode", null))
 
-        DesktopPrefsRepository.syncToLegacyPrefs(context, prefs, inputMode = InputMode.GAMING_CAPTURED)
+        // Windowed Desktop -> INTEGER_SCALING 2x (1720x720)
+        DesktopPrefsRepository.syncToLegacyPrefs(
+            context,
+            prefs,
+            inputMode = InputMode.DESKTOP_ABSOLUTE,
+            windowMode = WindowMode.WINDOWED
+        )
+        assertEquals("1720x720", legacy.getString("list_resolution", null))
+        assertEquals("fit", legacy.getString("list_video_scale_mode", null))
+
+        // Gaming Mode -> always 1:1 preset (3440x1440) even in Windowed mode
+        DesktopPrefsRepository.syncToLegacyPrefs(
+            context,
+            prefs,
+            inputMode = InputMode.GAMING_CAPTURED,
+            windowMode = WindowMode.WINDOWED
+        )
         assertEquals("3440x1440", legacy.getString("list_resolution", null))
         assertEquals("fit", legacy.getString("list_video_scale_mode", null))
     }

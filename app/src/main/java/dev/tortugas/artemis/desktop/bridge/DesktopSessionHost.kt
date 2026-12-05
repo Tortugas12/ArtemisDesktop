@@ -20,6 +20,7 @@ import com.limelight.nvstream.http.NvHTTP
 import com.limelight.ui.StreamContainer
 import dev.tortugas.artemis.desktop.domain.AspectRatioMode
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.DesktopScalingStrategy
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
 import dev.tortugas.artemis.desktop.domain.DisplayPreset
 import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
@@ -52,7 +53,7 @@ interface DesktopOverlayCallbacks {
     fun onAcceptResizeToWindow(width: Int, height: Int)
     fun onDismissResizePrompt()
     fun onDismissCommandIsland()
-    fun onSetDesktopUiScale(scalePercent: Int)
+    fun onSetScalingProfile(strategy: DesktopScalingStrategy, integerScale: Int)
     fun onSetAspectRatio(aspectRatio: AspectRatioMode)
 }
 
@@ -96,7 +97,9 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
             hostName = game.intent.getStringExtra(Game.EXTRA_PC_NAME) ?: "Remote Host",
             appName = game.intent.getStringExtra(Game.EXTRA_APP_NAME) ?: "Stream",
             inputMode = initialInputMode, windowMode = actualInitialWindow, serverCommands = cmds,
-            desktopUiScalePercent = prefs.desktopUiScalePercent, aspectRatio = prefs.aspectRatio
+            activeScalingStrategy = prefs.activeScalingStrategy(actualInitialWindow),
+            activeIntegerScale = prefs.activeIntegerScale(actualInitialWindow),
+            aspectRatio = prefs.aspectRatio
         )
         if (prefs.showShortcutHintsOnStart && !isResizeReconnect) showStatusToast("Ctrl+Alt+Shift+M Mode • Ctrl+Alt+Shift+X Island", 3000L)
 
@@ -151,8 +154,16 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
 
     fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean) {
         val actual = if (isInMultiWindowMode) WindowMode.WINDOWED else WindowMode.BORDERLESS_FULLSCREEN
-        _hudState.value = _hudState.value.copy(windowMode = actual)
+        val prefs = prefsRepo.current
+        _hudState.value = _hudState.value.copy(
+            windowMode = actual,
+            activeScalingStrategy = prefs.activeScalingStrategy(actual),
+            activeIntegerScale = prefs.activeIntegerScale(actual)
+        )
         if (isInMultiWindowMode) windowController.applyWindowMode(WindowMode.WINDOWED, fromUserInput = false)
+        if (_hudState.value.inputMode == InputMode.DESKTOP_ABSOLUTE && SystemClock.elapsedRealtime() - attachTimestampMs >= 1500L) {
+            applyLiveDisplayChange(prefs, _hudState.value.inputMode, actual, if (isInMultiWindowMode) "Windowed" else "Fullscreen")
+        }
     }
 
     fun onConnectionStarted() {
@@ -207,27 +218,31 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     override fun onToggleInputMode() {
         val next = if (_hudState.value.inputMode == InputMode.DESKTOP_ABSOLUTE) InputMode.GAMING_CAPTURED else InputMode.DESKTOP_ABSOLUTE
         val prefs = prefsRepo.current; inputController?.applyMode(next, prefs); _hudState.value = _hudState.value.copy(inputMode = next)
-        if (prefs.desktopUiScalePercent != 100) applyLiveDisplayChange(prefs, next, if (next == InputMode.DESKTOP_ABSOLUTE) "Desktop (${prefs.desktopUiScalePercent}%)" else "Gaming (100%)")
-        else showStatusToast(if (next == InputMode.DESKTOP_ABSOLUTE) "Desktop Mode" else "Gaming Mode")
+        applyLiveDisplayChange(prefs, next, _hudState.value.windowMode, if (next == InputMode.DESKTOP_ABSOLUTE) "Desktop Mode" else "Gaming Mode")
     }
-    override fun onSetDesktopUiScale(scalePercent: Int) {
-        val updated = prefsRepo.update { it.copy(desktopUiScalePercent = scalePercent) }
-        _hudState.value = _hudState.value.copy(desktopUiScalePercent = updated.desktopUiScalePercent)
-        if (_hudState.value.inputMode == InputMode.GAMING_CAPTURED) { showStatusToast("Saved ${updated.desktopUiScalePercent}% for Desktop Mode"); return }
+    override fun onSetScalingProfile(strategy: DesktopScalingStrategy, integerScale: Int) {
+        val curWin = _hudState.value.windowMode
+        val updated = prefsRepo.update { it.withScalingForWindowMode(curWin, strategy, integerScale) }
+        val activeStrat = updated.activeScalingStrategy(curWin)
+        val activeScale = updated.activeIntegerScale(curWin)
+        _hudState.value = _hudState.value.copy(activeScalingStrategy = activeStrat, activeIntegerScale = activeScale)
+        val badge = if (activeStrat == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) "Vibepollo DPI (1:1)" else "Integer ${activeScale}x"
+        if (_hudState.value.inputMode == InputMode.GAMING_CAPTURED) { showStatusToast("Saved $badge for Desktop Mode"); return }
         setCommandIslandVisible(visible = false, openQuick = false)
-        applyLiveDisplayChange(updated, _hudState.value.inputMode, "UI Scale ${updated.desktopUiScalePercent}%")
+        applyLiveDisplayChange(updated, _hudState.value.inputMode, curWin, badge)
     }
     override fun onSetAspectRatio(aspectRatio: AspectRatioMode) {
         val updated = prefsRepo.update { it.copy(aspectRatio = aspectRatio) }
         _hudState.value = _hudState.value.copy(aspectRatio = updated.aspectRatio)
         setCommandIslandVisible(visible = false, openQuick = false)
-        applyLiveDisplayChange(updated, _hudState.value.inputMode, "Aspect ${updated.aspectRatio.shortLabel}")
+        applyLiveDisplayChange(updated, _hudState.value.inputMode, _hudState.value.windowMode, "Aspect ${updated.aspectRatio.shortLabel}")
     }
-    private fun applyLiveDisplayChange(prefs: DesktopPreferences, mode: InputMode, label: String) {
+    private fun applyLiveDisplayChange(prefs: DesktopPreferences, mode: InputMode, targetWindowMode: WindowMode, label: String) {
         val probe = DesktopWindowController.detectBestDisplayMode(game)
-        val winW = streamContainerRef?.width?.takeIf { it > 0 }; val winH = streamContainerRef?.height?.takeIf { it > 0 }
-        val effectivePreset = if (_hudState.value.windowMode == WindowMode.WINDOWED && prefs.displayPreset == DisplayPreset.AUTO_MATCH_DISPLAY) DisplayPreset.MATCH_WINDOW_SIZE else prefs.displayPreset
-        val target = DisplayResolutionCalculator.compute(effectivePreset, prefs.aspectRatio, prefs.desktopUiScalePercent, mode, probe.width, probe.height, winW, winH)
+        val winW = if (targetWindowMode == WindowMode.WINDOWED) streamContainerRef?.width?.takeIf { it > 0 } else null
+        val winH = if (targetWindowMode == WindowMode.WINDOWED) streamContainerRef?.height?.takeIf { it > 0 } else null
+        val effectivePreset = if (targetWindowMode == WindowMode.WINDOWED && prefs.displayPreset == DisplayPreset.AUTO_MATCH_DISPLAY) DisplayPreset.MATCH_WINDOW_SIZE else prefs.displayPreset
+        val target = DisplayResolutionCalculator.compute(effectivePreset, prefs.aspectRatio, prefs.activeScalingStrategy(targetWindowMode), prefs.activeIntegerScale(targetWindowMode), mode, probe.width, probe.height, winW, winH)
         if (target.width == game.streamWidth && target.height == game.streamHeight) showStatusToast("$label (${target.label})")
         else triggerResizeReconnect(target.width, target.height)
     }

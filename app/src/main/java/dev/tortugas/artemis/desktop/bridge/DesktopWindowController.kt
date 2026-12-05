@@ -125,7 +125,8 @@ class DesktopWindowController(private val activity: Activity) {
         val computed = DisplayResolutionCalculator.compute(
             preset = effectivePreset,
             aspectRatio = prefs.aspectRatio,
-            desktopUiScalePercent = prefs.desktopUiScalePercent,
+            scalingStrategy = prefs.activeScalingStrategy(windowMode),
+            integerScale = prefs.activeIntegerScale(windowMode),
             inputMode = inputMode,
             panelWidth = probe.width,
             panelHeight = probe.height,

@@ -1,18 +1,25 @@
 package dev.tortugas.artemis.desktop.domain
 
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 data class ComputedStreamResolution(
     val width: Int,
     val height: Int,
-    val appliedUiScalePercent: Int,
+    val appliedStrategy: DesktopScalingStrategy,
+    val appliedIntegerScale: Int,
     val aspectRatio: AspectRatioMode
 ) {
     val label: String
         get() = "${width}x${height}"
+
+    val scaleBadge: String
+        get() = when {
+            appliedStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI -> "1:1 DPI"
+            appliedIntegerScale <= 1 -> "1x"
+            else -> "${appliedIntegerScale}x"
+        }
 }
 
 object DisplayResolutionCalculator {
@@ -22,16 +29,17 @@ object DisplayResolutionCalculator {
     const val MAX_HEIGHT = 4320
     const val DEFAULT_RESIZE_THRESHOLD_PX = 32
 
-    val SUPPORTED_UI_SCALES: List<Int> = listOf(100, 125, 150, 175, 200, 225)
+    val SUPPORTED_INTEGER_SCALES: List<Int> = listOf(1, 2, 3)
 
-    fun sanitizeUiScale(percent: Int): Int {
-        return if (percent in SUPPORTED_UI_SCALES) percent else 100
+    fun sanitizeIntegerScale(factor: Int): Int {
+        return if (factor in SUPPORTED_INTEGER_SCALES) factor else 1
     }
 
     fun compute(
         preset: DisplayPreset,
         aspectRatio: AspectRatioMode,
-        desktopUiScalePercent: Int,
+        scalingStrategy: DesktopScalingStrategy,
+        integerScale: Int,
         inputMode: InputMode,
         panelWidth: Int,
         panelHeight: Int,
@@ -42,7 +50,7 @@ object DisplayResolutionCalculator {
         val safePanelH = panelHeight.coerceAtLeast(MIN_HEIGHT)
         val hasValidWindow = windowWidth != null && windowHeight != null && windowWidth > 0 && windowHeight > 0
 
-        val (baseW, baseH) = when (preset) {
+        val (rawBaseW, rawBaseH) = when (preset) {
             DisplayPreset.AUTO_MATCH_DISPLAY,
             DisplayPreset.MATCH_WINDOW_SIZE -> {
                 val boundsW = if (preset == DisplayPreset.MATCH_WINDOW_SIZE && hasValidWindow) windowWidth!! else safePanelW
@@ -62,33 +70,43 @@ object DisplayResolutionCalculator {
             }
         }
 
-        val effectiveScale = if (inputMode == InputMode.DESKTOP_ABSOLUTE) {
-            sanitizeUiScale(desktopUiScalePercent)
-        } else {
-            100
-        }
-        val scaleDivisor = effectiveScale / 100.0
-        var scaledW = baseW / scaleDivisor
-        var scaledH = baseH / scaleDivisor
+        val (baseW, baseH) = clampUpperBounds(rawBaseW, rawBaseH)
 
-        // Aspect-preserving clamp within SudoVDA [640..7680] x [360..4320]
-        if (scaledW < MIN_WIDTH || scaledH < MIN_HEIGHT) {
-            val up = max(MIN_WIDTH / max(scaledW, 1.0), MIN_HEIGHT / max(scaledH, 1.0))
-            scaledW *= up
-            scaledH *= up
-        }
-        if (scaledW > MAX_WIDTH || scaledH > MAX_HEIGHT) {
-            val down = min(MAX_WIDTH / scaledW, MAX_HEIGHT / scaledH)
-            scaledW *= down
-            scaledH *= down
+        // Gaming Mode and Vibepollo Native DPI always stream 1:1 unscaled pixels
+        if (inputMode != InputMode.DESKTOP_ABSOLUTE || scalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) {
+            val outW = evenFloor(baseW).coerceIn(MIN_WIDTH, MAX_WIDTH)
+            val outH = evenFloor(baseH).coerceIn(MIN_HEIGHT, MAX_HEIGHT)
+            return ComputedStreamResolution(
+                width = outW,
+                height = outH,
+                appliedStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
+                appliedIntegerScale = 1,
+                aspectRatio = aspectRatio
+            )
         }
 
-        val outW = evenRound(scaledW).coerceIn(MIN_WIDTH, MAX_WIDTH)
-        val outH = evenRound(scaledH).coerceIn(MIN_HEIGHT, MAX_HEIGHT)
+        // Exact integer division (3 -> 2 -> 1 step-down if below 640x360 floor to prevent fractional blur)
+        var factor = sanitizeIntegerScale(integerScale)
+        while (factor > 1) {
+            val candidateW = evenFloor(baseW / factor)
+            val candidateH = evenFloor(baseH / factor)
+            if (candidateW >= MIN_WIDTH && candidateH >= MIN_HEIGHT) {
+                return ComputedStreamResolution(
+                    width = candidateW.coerceAtMost(MAX_WIDTH),
+                    height = candidateH.coerceAtMost(MAX_HEIGHT),
+                    appliedStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+                    appliedIntegerScale = factor,
+                    aspectRatio = aspectRatio
+                )
+            }
+            factor -= 1
+        }
+
         return ComputedStreamResolution(
-            width = outW,
-            height = outH,
-            appliedUiScalePercent = effectiveScale,
+            width = evenFloor(baseW).coerceIn(MIN_WIDTH, MAX_WIDTH),
+            height = evenFloor(baseH).coerceIn(MIN_HEIGHT, MAX_HEIGHT),
+            appliedStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+            appliedIntegerScale = 1,
             aspectRatio = aspectRatio
         )
     }
@@ -105,6 +123,12 @@ object DisplayResolutionCalculator {
         }
         return abs(targetWidth - currentStreamWidth) > thresholdPx ||
             abs(targetHeight - currentStreamHeight) > thresholdPx
+    }
+
+    private fun clampUpperBounds(w: Int, h: Int): Pair<Int, Int> {
+        if (w <= MAX_WIDTH && h <= MAX_HEIGHT) return w to h
+        val down = min(MAX_WIDTH.toDouble() / w, MAX_HEIGHT.toDouble() / h)
+        return (w * down).roundToInt() to (h * down).roundToInt()
     }
 
     private fun inscribeAspectRatio(boundsW: Int, boundsH: Int, aspectRatio: AspectRatioMode): Pair<Int, Int> {
@@ -138,5 +162,5 @@ object DisplayResolutionCalculator {
         return width to tierHeight
     }
 
-    private fun evenRound(value: Double): Int = ((value / 2.0).roundToInt()) * 2
+    private fun evenFloor(value: Int): Int = value and 1.inv()
 }

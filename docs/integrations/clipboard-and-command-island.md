@@ -1,6 +1,6 @@
 # 5. Two-Way Clipboard, Command Island & Diagnostics
 
-This guide covers configuring and testing **loop-safe two-way clipboard sync**, using the shortcut-triggered **Command Island** (including live **UI Scale** and **Aspect Ratio** switching and **Vibepollo Server Commands**), and using the built-in **Diagnostics** and **Logs** tools to troubleshoot issues.
+This guide covers configuring and testing **loop-safe two-way clipboard sync**, using the shortcut-triggered **Command Island** (including live **Fullscreen / Windowed Scaling** and **Aspect Ratio** switching plus **Vibepollo Server Commands**), and using the built-in **Diagnostics** and **Logs** tools to troubleshoot issues.
 
 ---
 
@@ -32,15 +32,15 @@ The **Command Island** is a frosted glass control bar docked at the top-center o
 * **Mouse Dismissal:** Click the **Close** button on the right end of the Command Island bar to dismiss it and immediately re-capture the pointer.
 
 ### Available Quick Actions
-* **Mode Toggle:** Switch Desktop Mode ↔ Gaming Mode *(automatically adjusts resolution when Desktop UI Scale > `100%`)*.
-* **Window Toggle:** Switch Fullscreen ↔ Windowed.
-* **Stats HUD:** Toggle FPS, decode latency, resolution, active UI Scale, and Aspect Ratio readout.
+* **Mode Toggle:** Switch Desktop Mode ↔ Gaming Mode *(automatically updates resolution when Desktop integer scaling is active)*.
+* **Window Toggle:** Switch Fullscreen ↔ Windowed *(automatically switches between your Fullscreen and Windowed Desktop scaling profiles)*.
+* **Stats HUD:** Toggle FPS, decode latency, resolution, active scaling badge (`1:1 DPI`, `1x`, `2x`, `3x`), and Aspect Ratio readout.
 * **Commands:** Expand or collapse the Quick Commands popover.
-* **UI Scale (`100%`–`225%`):** Live-adjust Desktop Mode UI scaling right inside the stream (saves automatically and reconnects in ~1 second).
+* **FS Scale / Win Scale (`Vibepollo DPI`, `1x`, `2x`, `3x`):** Live-adjust Desktop scaling for the active window state (saves automatically and reconnects in ~1 second).
 * **Aspect Ratio (`Fit`, `16:9`, `16:10`, `4:3`, `21:9`, `32:9`):** Live-switch Virtual Display aspect ratio without leaving the session.
 * **Quick Host Keys:** Send **`Ctrl+Alt+Del`** (for Windows lock screen / Task Manager) or **`Win Key`** directly.
 * **Clipboard Pull / Push:** Force immediate clipboard sync.
-* **Vibepollo Server Commands:** Any custom Server Commands configured on your Vibepollo host appear automatically in the expanded Quick Menu for one-click execution.
+* **Vibepollo Server Commands:** Any custom Server Commands configured on your Vibepollo host (such as `SetDpi` presets) appear automatically in the expanded Quick Menu for one-click execution.
 * **Disconnect / Quit:** Disconnect cleanly or close the running host app.
 
 ---
@@ -51,7 +51,7 @@ Whenever something behaves unexpectedly, you don't need ADB or a PC to inspect w
 
 1. **Diagnostics Modal** (left sidebar → **Diagnostics**):
    * Shows active host status (`ONLINE`/`OFFLINE`, HTTPS port, `Running ID`).
-   * Shows native display probe (`Width × Height @ Hz`), preferred preset, **Desktop UI Scale & Aspect Ratio**, and Auto-Resize mode.
+   * Shows native display probe (`Width × Height @ Hz`), preferred preset, **Fullscreen & Windowed Desktop Scaling / Aspect Ratio**, and Auto-Resize mode.
    * Shows video codec, bitrate, HDR10, Qualcomm ULL, Virtual Display status, connected input devices, and live **System Key Capture (Meta)** status (`Active`, `Enabled (Not Bound)`, or `Setup Required`).
 2. **Logs Modal** (left sidebar → **Logs**):
    * Live ring buffer (`DesktopLogBuffer`) capturing `LimeLog` events with routine background poll noise filtered out.

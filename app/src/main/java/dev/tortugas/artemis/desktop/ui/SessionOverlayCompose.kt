@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.DesktopOverlayCallbacks
 import dev.tortugas.artemis.desktop.domain.AspectRatioMode
+import dev.tortugas.artemis.desktop.domain.DesktopScalingStrategy
 import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.SessionHudState
@@ -148,7 +149,11 @@ fun StatsHudOverlay(hud: SessionHudState) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        val scaleTag = if (hud.inputMode == InputMode.DESKTOP_ABSOLUTE) "${hud.desktopUiScalePercent}%" else "100%"
+        val scaleTag = when {
+            hud.inputMode != InputMode.DESKTOP_ABSOLUTE -> "1:1"
+            hud.activeScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI -> "1:1 DPI"
+            else -> "${hud.activeIntegerScale}x"
+        }
         Text("${hud.stats.codecLabel} • ${hud.stats.resolutionLabel} ($scaleTag • ${hud.aspectRatio.shortLabel})", style = MaterialTheme.typography.labelMedium, color = NocturneColors.AccentDesktop)
         Text("${hud.stats.fps} FPS • Decode ${"%.1f".format(hud.stats.decodeLatencyMs)} ms", style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextPrimary)
         Text("Input: ${hud.activeInputSource.name} • Pads: ${hud.connectedGamepadCount}", style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextSecondary)
@@ -172,12 +177,17 @@ fun QuickCommandsPopover(hud: SessionHudState, callbacks: DesktopOverlayCallback
                 callbacks.onDisconnect(quitHostApp = true)
             }
         }
+        val scaleScopeLabel = if (hud.windowMode == WindowMode.WINDOWED) "Win Scale" else "FS Scale"
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("UI Scale", style = MaterialTheme.typography.labelMedium, color = NocturneColors.TextMuted)
-            DisplayResolutionCalculator.SUPPORTED_UI_SCALES.forEach { pct ->
-                val active = hud.desktopUiScalePercent == pct
-                IslandButton("${pct}%", null, if (active) NocturneColors.AccentDesktop else NocturneColors.TextSecondary) {
-                    callbacks.onSetDesktopUiScale(pct)
+            Text(scaleScopeLabel, style = MaterialTheme.typography.labelMedium, color = NocturneColors.TextMuted)
+            val dpiActive = hud.activeScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI
+            IslandButton("Vibepollo DPI", null, if (dpiActive) NocturneColors.AccentDesktop else NocturneColors.TextSecondary) {
+                callbacks.onSetScalingProfile(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, hud.activeIntegerScale)
+            }
+            DisplayResolutionCalculator.SUPPORTED_INTEGER_SCALES.forEach { factor ->
+                val active = !dpiActive && hud.activeIntegerScale == factor
+                IslandButton("${factor}x", null, if (active) NocturneColors.AccentDesktop else NocturneColors.TextSecondary) {
+                    callbacks.onSetScalingProfile(DesktopScalingStrategy.INTEGER_SCALING, factor)
                 }
             }
         }

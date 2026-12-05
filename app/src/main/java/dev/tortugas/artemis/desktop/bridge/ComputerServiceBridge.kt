@@ -261,9 +261,9 @@ class ComputerServiceBridge(
         }
         return try {
             val resolvedMode = prefs.resolveInputMode(app, modeOverride)
-            DesktopPrefsRepository.syncToLegacyPrefs(activity, prefs, inputMode = resolvedMode)
-            val nvApp = NvApp(app.name, app.appUuid, app.appId, app.isHdrSupported)
             val resolvedWindow = prefs.resolveWindowMode(app, windowOverride)
+            DesktopPrefsRepository.syncToLegacyPrefs(activity, prefs, inputMode = resolvedMode, windowMode = resolvedWindow)
+            val nvApp = NvApp(app.name, app.appUuid, app.appId, app.isHdrSupported)
             val resolvedVd = prefs.resolveVirtualDisplay(app, virtualDisplayOverride)
             val intent = createStartIntent(activity, nvApp, details, cmBinder, resolvedVd)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
