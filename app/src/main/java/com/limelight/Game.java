@@ -2071,7 +2071,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyDown(KeyEvent event) {
-        if (desktopSessionHost != null && desktopSessionHost.onKeyEvent(event)) return true;
+        if (desktopSessionHost != null) {
+            boolean handledByDesktop = desktopSessionHost.onKeyEvent(event);
+            if (handledByDesktop || !ControllerHandler.isGameControllerDevice(event.getDevice())) {
+                return handledByDesktop;
+            }
+        }
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -2163,7 +2168,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyUp(KeyEvent event) {
-        if (desktopSessionHost != null && desktopSessionHost.onKeyEvent(event)) return true;
+        if (desktopSessionHost != null) {
+            boolean handledByDesktop = desktopSessionHost.onKeyEvent(event);
+            if (handledByDesktop || !ControllerHandler.isGameControllerDevice(event.getDevice())) {
+                return handledByDesktop;
+            }
+        }
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;

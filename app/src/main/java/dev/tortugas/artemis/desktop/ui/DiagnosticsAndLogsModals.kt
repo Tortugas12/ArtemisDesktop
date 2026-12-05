@@ -94,7 +94,11 @@ fun DiagnosticsModal(
                 }.trim())
                 DiagRow(
                     "System Key Capture (Meta)",
-                    if (SystemKeyCaptureHelper.isKeyboardServiceEnabled(context)) "Enabled" else "Setup Required"
+                    when {
+                        SystemKeyCaptureHelper.isKeyboardServiceEnabled(context) && SystemKeyCaptureHelper.isKeyboardServiceConnected() -> "Active"
+                        SystemKeyCaptureHelper.isKeyboardServiceEnabled(context) -> "Enabled (Not Bound)"
+                        else -> "Setup Required"
+                    }
                 )
             }
         }

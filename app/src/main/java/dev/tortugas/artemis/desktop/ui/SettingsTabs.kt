@@ -86,11 +86,11 @@ fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, 
         DeviceStatusPills(devices)
 
         SettingChipGroup("Default Mode for Desktop Apps", InputMode.entries, prefs.defaultDesktopAppMode, {
-            if (it == InputMode.DESKTOP_ABSOLUTE) "Desktop (Uncaptured)" else "Gaming (Captured)"
+            if (it == InputMode.DESKTOP_ABSOLUTE) "Desktop (Captured)" else "Gaming (Captured)"
         }) { onUpdate(prefs.copy(defaultDesktopAppMode = it)) }
 
         SettingChipGroup("Default Mode for Games", InputMode.entries, prefs.defaultGameMode, {
-            if (it == InputMode.DESKTOP_ABSOLUTE) "Desktop (Uncaptured)" else "Gaming (Captured)"
+            if (it == InputMode.DESKTOP_ABSOLUTE) "Desktop (Captured)" else "Gaming (Captured)"
         }) { onUpdate(prefs.copy(defaultGameMode = it)) }
 
         Column {
@@ -103,13 +103,22 @@ fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, 
         SettingSwitchRow("Hide Local Cursor in Desktop Mode", "Uses PointerIcon.TYPE_NULL over stream to avoid double cursor", prefs.cursorBehavior == CursorBehavior.HIDE_LOCAL_IN_DESKTOP) {
             onUpdate(prefs.copy(cursorBehavior = if (it) CursorBehavior.HIDE_LOCAL_IN_DESKTOP else CursorBehavior.SHOW_LOCAL_IN_DESKTOP))
         }
+        SettingSwitchRow(
+            "Click Stream to Re-Capture Pointer",
+            "Clicking inside a released stream window immediately locks the pointer again",
+            prefs.clickToRecapturePointer
+        ) {
+            onUpdate(prefs.copy(clickToRecapturePointer = it))
+        }
         val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
         var metaCaptureEnabled by remember { mutableStateOf(SystemKeyCaptureHelper.isKeyboardServiceEnabled(context)) }
+        var metaCaptureConnected by remember { mutableStateOf(SystemKeyCaptureHelper.isKeyboardServiceConnected()) }
         DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     metaCaptureEnabled = SystemKeyCaptureHelper.isKeyboardServiceEnabled(context)
+                    metaCaptureConnected = SystemKeyCaptureHelper.isKeyboardServiceConnected()
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -131,9 +140,13 @@ fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, 
                 ) {
                     Text("System Key Capture (Meta Key)", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
                     Text(
-                        text = if (metaCaptureEnabled) "Enabled" else "Setup Required",
+                        text = when {
+                            metaCaptureEnabled && metaCaptureConnected -> "Active"
+                            metaCaptureEnabled -> "Enabled (Re-toggle if needed)"
+                            else -> "Setup Required"
+                        },
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (metaCaptureEnabled) NocturneColors.StatusOnline else NocturneColors.AccentGaming
+                        color = if (metaCaptureEnabled && metaCaptureConnected) NocturneColors.StatusOnline else NocturneColors.AccentGaming
                     )
                 }
                 Text(
@@ -182,9 +195,6 @@ fun RemoteDesktopSettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPrefer
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingSwitchRow("Automatic Two-Way Clipboard Sync", "SHA-256 loop-safe clipboard sync on window focus", prefs.clipboardSyncEnabled) {
             onUpdate(prefs.copy(clipboardSyncEnabled = it))
-        }
-        SettingChipGroup("Command Island Hover Delay", listOf(200, 350, 500), prefs.commandIslandHoverDelayMs, { "${it} ms" }) {
-            onUpdate(prefs.copy(commandIslandHoverDelayMs = it))
         }
         SettingSwitchRow("Show Shortcut Hints on Session Start", "Displays non-blocking hotkey tip when stream opens", prefs.showShortcutHintsOnStart) {
             onUpdate(prefs.copy(showShortcutHintsOnStart = it))

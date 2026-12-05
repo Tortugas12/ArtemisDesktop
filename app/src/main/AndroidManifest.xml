@@ -271,7 +271,7 @@
             android:name="com.limelight.KeyboardAccessibilityService"
             android:label="@string/keyboard_service_label"
             android:enabled="true"
-            android:exported="false">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>

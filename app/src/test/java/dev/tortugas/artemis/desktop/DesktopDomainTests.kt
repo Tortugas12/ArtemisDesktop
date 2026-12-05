@@ -12,6 +12,7 @@ import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
 import dev.tortugas.artemis.desktop.domain.DesktopResult
 import dev.tortugas.artemis.desktop.domain.DesktopScrollTracker
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
+import dev.tortugas.artemis.desktop.domain.HighResScrollAccumulator
 import dev.tortugas.artemis.desktop.domain.HighResScrollDelta
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
 import dev.tortugas.artemis.desktop.domain.InputMode
@@ -577,5 +578,32 @@ class DesktopDomainTests {
                 naturalScroll = true
             )
         )
+    }
+
+    @Test
+    fun `highResScrollAccumulator preserves fractional scroll deltas across events and resets cleanly`() {
+        val acc = HighResScrollAccumulator()
+
+        // 0.004 * 120 = 0.48 -> truncates to 0, remainder 0.48
+        assertEquals(HighResScrollDelta(0, 0), acc.accumulate(hAxis = 0f, vAxis = 0.004f))
+        // 0.006 * 120 = 0.72 -> total 1.20 -> emits 1, remainder 0.20
+        assertEquals(HighResScrollDelta(0, 1), acc.accumulate(hAxis = 0f, vAxis = 0.006f))
+        // Negative horizontal fractional accumulation: -0.01 * 120 = -1.20 -> emits -1, remainder -0.20
+        assertEquals(HighResScrollDelta(-1, 0), acc.accumulate(hAxis = -0.01f, vAxis = 0f))
+
+        // reset() discards fractional remainders
+        acc.reset()
+        assertEquals(HighResScrollDelta(0, 0), acc.accumulate(hAxis = -0.004f, vAxis = 0.004f))
+    }
+
+    @Test
+    fun `preferences codec decodes legacy rev_05 JSON with removed commandIslandHoverDelayMs and defaults clickToRecapturePointer`() {
+        val rev05Json = """{"windowMode":"BORDERLESS_FULLSCREEN","commandIslandHoverDelayMs":350,"bitrateMbps":150}"""
+        val decoded = DesktopPreferencesCodec.decode(rev05Json)
+        assertTrue(decoded is DesktopResult.Success)
+        val prefs = (decoded as DesktopResult.Success).value
+        assertEquals(WindowMode.BORDERLESS_FULLSCREEN, prefs.windowMode)
+        assertEquals(150, prefs.bitrateMbps)
+        assertTrue(prefs.clickToRecapturePointer)
     }
 }

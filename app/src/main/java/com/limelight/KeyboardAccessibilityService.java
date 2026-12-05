@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 
 public class KeyboardAccessibilityService extends AccessibilityService {
+    public static volatile boolean isServiceConnected = false;
 
     //不屏蔽的按键列表
     private final static List BLACKLIST_KEYS = Arrays.asList(
@@ -45,14 +46,19 @@ public class KeyboardAccessibilityService extends AccessibilityService {
 
     @Override
     public void onServiceConnected() {
+        isServiceConnected = true;
         LimeLog.info("Keyboard service is connected");
-        AccessibilityServiceInfo info = new AccessibilityServiceInfo();
-        info.packageNames = new String[] { BuildConfig.APPLICATION_ID };
-        info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
-        info.notificationTimeout = 100;
-        info.flags = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
-        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_SPOKEN;
-        setServiceInfo(info);
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info != null) {
+            info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+            setServiceInfo(info);
+        }
+    }
+
+    @Override
+    public boolean onUnbind(android.content.Intent intent) {
+        isServiceConnected = false;
+        return super.onUnbind(intent);
     }
 
     @Override

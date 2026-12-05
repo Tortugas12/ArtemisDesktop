@@ -27,8 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.DesktopOverlayCallbacks
 import dev.tortugas.artemis.desktop.domain.InputMode
@@ -56,16 +54,7 @@ fun SessionOverlayRoot(
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                if (ev.type == PointerEventType.Enter) callbacks.onHoverStateChanged(true)
-                                else if (ev.type == PointerEventType.Exit) callbacks.onHoverStateChanged(false)
-                            }
-                        }
-                    }
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CommandIslandPill(hud, callbacks)
                     if (hud.quickMenuVisible) {
@@ -145,6 +134,7 @@ fun CommandIslandPill(hud: SessionHudState, callbacks: DesktopOverlayCallbacks) 
         IslandButton("Disconnect", DesktopIcons.Power, NocturneColors.Danger) {
             callbacks.onDisconnect(quitHostApp = false)
         }
+        IslandButton("Close", DesktopIcons.Close, NocturneColors.TextSecondary, callbacks::onDismissCommandIsland)
     }
 }
 

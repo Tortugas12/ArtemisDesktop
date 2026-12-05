@@ -572,4 +572,49 @@ class DesktopBridgeTests {
             mouseEvent.recycle()
         }
     }
+
+    @Test
+    fun `pointerDispatchHelper dispatchCaptured isolates ACTION_SCROLL without calling sendMouseMove`() {
+        val conn = Mockito.mock(NvConnection::class.java)
+        val helper = PointerDispatchHelper()
+        val prefs = DesktopPreferences(trackpadSensitivity = 1.0f)
+
+        val props = arrayOf(MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = MotionEvent.TOOL_TYPE_MOUSE
+        })
+        val coords = arrayOf(MotionEvent.PointerCoords().apply {
+            x = 123f
+            y = 456f
+            setAxisValue(MotionEvent.AXIS_VSCROLL, 1.5f)
+            setAxisValue(MotionEvent.AXIS_HSCROLL, -0.5f)
+        })
+        val scrollEvent = MotionEvent.obtain(
+            0L, 10L, MotionEvent.ACTION_SCROLL, 1, props, coords,
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE_RELATIVE, 0
+        )
+        try {
+            helper.dispatchCaptured(conn, scrollEvent, prefs, displayDensity = 1f)
+            Mockito.verify(conn, Mockito.never()).sendMouseMove(ArgumentMatchers.anyShort(), ArgumentMatchers.anyShort())
+            Mockito.verify(conn).sendMouseHighResScroll(180.toShort())
+            Mockito.verify(conn).sendMouseHighResHScroll((-60).toShort())
+            Mockito.verifyNoMoreInteractions(conn)
+        } finally {
+            scrollEvent.recycle()
+        }
+    }
+
+    @Test
+    fun `systemKeyCaptureHelper isKeyboardServiceConnected reflects live service state`() {
+        val previous = KeyboardAccessibilityService.isServiceConnected
+        try {
+            KeyboardAccessibilityService.isServiceConnected = false
+            assertFalse(SystemKeyCaptureHelper.isKeyboardServiceConnected())
+
+            KeyboardAccessibilityService.isServiceConnected = true
+            assertTrue(SystemKeyCaptureHelper.isKeyboardServiceConnected())
+        } finally {
+            KeyboardAccessibilityService.isServiceConnected = previous
+        }
+    }
 }

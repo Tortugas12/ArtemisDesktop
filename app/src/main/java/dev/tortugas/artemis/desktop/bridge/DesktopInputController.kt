@@ -31,12 +31,11 @@ class DesktopInputController(
     private val hardwareMonitor: HardwareDeviceMonitor,
     private val windowController: DesktopWindowController,
     private val onShortcutAction: (DesktopShortcutAction) -> Unit,
-    private val onTopCenterHoverChanged: (Boolean) -> Unit,
     private val onGamepadActivity: () -> Unit,
-    private val onCaptureStateChanged: (Boolean) -> Unit
+    private val onCaptureStateChanged: (Boolean) -> Unit,
+    private val onPointerRecapturedByClick: () -> Unit = {}
 ) {
     private val pointerHelper = PointerDispatchHelper()
-    private var hoverZoneActive = false
     private var overlayOpen = false
     private var hasWindowFocus = game.hasWindowFocus()
     private var startPressed = false
@@ -49,7 +48,7 @@ class DesktopInputController(
     fun applyMode(mode: InputMode, prefs: DesktopPreferences, grabOverride: Boolean? = null) {
         inputMode = mode
         pointerReleasedByUser = false
-        isGrabbed = grabOverride ?: (mode == InputMode.GAMING_CAPTURED)
+        isGrabbed = grabOverride ?: true
         pointerHelper.reset()
         if (mode == InputMode.GAMING_CAPTURED) conn?.let(::flushMetaKeys)
         updateCaptureAndCursor(prefs)
@@ -57,7 +56,7 @@ class DesktopInputController(
 
     fun toggleUserPointerRelease(prefs: DesktopPreferences): Boolean {
         pointerReleasedByUser = !pointerReleasedByUser
-        isGrabbed = if (pointerReleasedByUser) false else (inputMode == InputMode.GAMING_CAPTURED)
+        isGrabbed = !pointerReleasedByUser
         pointerHelper.reset()
         updateCaptureAndCursor(prefs)
         return pointerReleasedByUser
@@ -83,7 +82,19 @@ class DesktopInputController(
     private fun updateCaptureAndCursor(prefs: DesktopPreferences) {
         val shouldCapture = !overlayOpen && !pointerReleasedByUser && isGrabbed
         if (shouldCapture) {
-            streamContainer.requestPointerCapture()
+            if (!streamContainer.hasFocus()) {
+                streamContainer.requestFocus()
+            }
+            if (hasWindowFocus || game.hasWindowFocus()) {
+                streamContainer.requestPointerCapture()
+            } else {
+                streamContainer.post {
+                    if (!overlayOpen && !pointerReleasedByUser && isGrabbed && game.hasWindowFocus()) {
+                        if (!streamContainer.hasFocus()) streamContainer.requestFocus()
+                        streamContainer.requestPointerCapture()
+                    }
+                }
+            }
             windowController.applyCursorVisibility(streamContainer, hideLocalCursor = true)
         } else {
             streamContainer.releasePointerCapture()
@@ -107,7 +118,6 @@ class DesktopInputController(
             (src and InputDevice.SOURCE_CLASS_POSITION) != 0 ||
             src == InputDevice.SOURCE_MOUSE_RELATIVE
         if (!isPointer) return false
-        updateTopCenterHover(event.x, event.y)
         if (overlayOpen) return false
         if (pointerReleasedByUser || isGrabbed) return true
 
@@ -127,10 +137,22 @@ class DesktopInputController(
             InputDeviceClassifier.isTouchpadSource(event.source) ||
             (event.pointerCount > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE)
         if (!isPointerTouch) return false
-        if (pointerReleasedByUser || isGrabbed) return true
+        val prefs = DesktopPrefsRepository.getInstance(game).current
+        if (pointerReleasedByUser) {
+            val isPrimaryDown = event.actionMasked == MotionEvent.ACTION_DOWN &&
+                (event.buttonState == 0 || (event.buttonState and MotionEvent.BUTTON_PRIMARY) != 0)
+            if (isPrimaryDown && prefs.clickToRecapturePointer) {
+                pointerReleasedByUser = false
+                isGrabbed = true
+                pointerHelper.reset()
+                updateCaptureAndCursor(prefs)
+                onPointerRecapturedByClick()
+            }
+            return true
+        }
+        if (isGrabbed) return true
 
         val connection = conn ?: return true
-        val prefs = DesktopPrefsRepository.getInstance(game).current
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             when (event.classification) {
@@ -153,7 +175,6 @@ class DesktopInputController(
         }
         val x = if (view === streamContainer) event.x else event.x - streamContainer.x
         val y = if (view === streamContainer) event.y else event.y - streamContainer.y
-        updateTopCenterHover(x, y)
         dispatchAbsolutePointer(connection, x, y, event.buttonState)
         return true
     }
@@ -236,13 +257,6 @@ class DesktopInputController(
             KeyEvent.KEYCODE_BUTTON_SELECT -> selectPressed = down
         }
         if (down && event.repeatCount == 0 && startPressed && selectPressed) onShortcutAction(DesktopShortcutAction.OPEN_QUICK_MENU)
-    }
-
-    private fun updateTopCenterHover(x: Float, y: Float) {
-        val width = streamContainer.width.takeIf { it > 0 } ?: return
-        val thresholdPx = 12f * game.resources.displayMetrics.density
-        val inZone = y <= thresholdPx && x in (width * 0.32f)..(width * 0.68f)
-        if (inZone != hoverZoneActive) { hoverZoneActive = inZone; onTopCenterHoverChanged(inZone) }
     }
 
     private fun buildPacketModifiers(event: KeyEvent): Byte {

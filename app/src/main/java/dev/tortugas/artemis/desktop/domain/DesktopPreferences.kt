@@ -51,6 +51,7 @@ data class DesktopPreferences(
     val trackpadSensitivity: Float = 1.0f,
     val naturalScroll: Boolean = true,
     val cursorBehavior: CursorBehavior = CursorBehavior.HIDE_LOCAL_IN_DESKTOP,
+    val clickToRecapturePointer: Boolean = true,
     val captureSystemKeysInGaming: Boolean = true,
     val gamepadRumbleEnabled: Boolean = true,
     val multiControllerEnabled: Boolean = true,
@@ -61,7 +62,6 @@ data class DesktopPreferences(
     val audioConfig: AudioChannelConfig = AudioChannelConfig.STEREO,
     val muteWhenUnfocused: Boolean = false,
     val clipboardSyncEnabled: Boolean = true,
-    val commandIslandHoverDelayMs: Int = 350,
     val showShortcutHintsOnStart: Boolean = true,
     val returnToCallerOnExit: Boolean = true,
     val autoWakeOnDeepLink: Boolean = true,
@@ -133,10 +133,6 @@ data class DesktopPreferences(
         preferredRefreshRate = when (preferredRefreshRate) {
             0, 60, 120 -> preferredRefreshRate
             else -> 120
-        },
-        commandIslandHoverDelayMs = when (commandIslandHoverDelayMs) {
-            200, 350, 500 -> commandIslandHoverDelayMs
-            else -> 350
         }
     )
 

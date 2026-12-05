@@ -47,7 +47,7 @@ interface DesktopOverlayCallbacks {
     fun onDisconnect(quitHostApp: Boolean)
     fun onAcceptResizeToWindow(width: Int, height: Int)
     fun onDismissResizePrompt()
-    fun onHoverStateChanged(pointerInsideOverlay: Boolean)
+    fun onDismissCommandIsland()
 }
 
 class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
@@ -62,9 +62,6 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     private var inputController: DesktopInputController? = null
     private var overlayView: ComposeView? = null
     private var returnPackage: String? = null
-    private var pointerInsideOverlay = false
-    private var hoverShowRunnable: Runnable? = null
-    private var autoHideRunnable: Runnable? = null
     private var statusBannerRunnable: Runnable? = null
     private var attachTimestampMs = 0L
     private var lastRequestedResize: Pair<Int, Int>? = null
@@ -110,9 +107,10 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         inputController = DesktopInputController(
             game = game, streamContainer = container, conn = connection, keyboardTranslator = translator,
             hardwareMonitor = hardwareMonitor, windowController = windowController,
-            onShortcutAction = ::handleShortcut, onTopCenterHoverChanged = ::handleTopCenterHover,
+            onShortcutAction = ::handleShortcut,
             onGamepadActivity = { },
-            onCaptureStateChanged = { captured -> _hudState.value = _hudState.value.copy(isPointerCaptured = captured) }
+            onCaptureStateChanged = { captured -> _hudState.value = _hudState.value.copy(isPointerCaptured = captured) },
+            onPointerRecapturedByClick = { showStatusToast("Pointer Captured") }
         ).also { it.applyMode(initialInputMode, prefs) }
 
         container.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
@@ -170,8 +168,6 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     }
 
     fun detach() {
-        hoverShowRunnable?.let { mainHandler.removeCallbacks(it) }
-        autoHideRunnable?.let { mainHandler.removeCallbacks(it) }
         statusBannerRunnable?.let { mainHandler.removeCallbacks(it) }
         statusBannerRunnable = null
         if (sessionRegistered) { sessionRegistered = false; DesktopSessionRegistry.onSessionDetached() }
@@ -187,28 +183,10 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         DesktopShortcutAction.OPEN_QUICK_MENU -> { val next = !_hudState.value.commandIslandVisible; setCommandIslandVisible(next, openQuick = next) }
     }
 
-    private fun handleTopCenterHover(inZone: Boolean) {
-        hoverShowRunnable?.let { mainHandler.removeCallbacks(it) }
-        if (inZone) {
-            val runnable = Runnable { setCommandIslandVisible(true, openQuick = false) }
-            hoverShowRunnable = runnable
-            mainHandler.postDelayed(runnable, prefsRepo.current.commandIslandHoverDelayMs.toLong())
-        } else if (!pointerInsideOverlay && !_hudState.value.quickMenuVisible) scheduleAutoHide()
-    }
-
     private fun setCommandIslandVisible(visible: Boolean, openQuick: Boolean) {
-        autoHideRunnable?.let { mainHandler.removeCallbacks(it) }
-        overlayView?.apply { isFocusable = visible && openQuick; isFocusableInTouchMode = visible && openQuick }
-        inputController?.onOverlayVisibilityChanged(visible && openQuick, prefsRepo.current)
+        overlayView?.apply { isFocusable = visible; isFocusableInTouchMode = visible }
+        inputController?.onOverlayVisibilityChanged(visible, prefsRepo.current)
         _hudState.value = _hudState.value.copy(commandIslandVisible = visible, quickMenuVisible = visible && openQuick)
-        if (visible && !openQuick && !pointerInsideOverlay) scheduleAutoHide()
-    }
-
-    private fun scheduleAutoHide() {
-        autoHideRunnable?.let { mainHandler.removeCallbacks(it) }
-        val runnable = Runnable { if (!pointerInsideOverlay && !_hudState.value.quickMenuVisible) setCommandIslandVisible(false, openQuick = false) }
-        autoHideRunnable = runnable
-        mainHandler.postDelayed(runnable, 2500L)
     }
 
     private fun showStatusToast(message: String, durationMs: Long = 1800L) {
@@ -246,7 +224,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     override fun onToggleInputGrab() {
         val c = inputController ?: return
         val released = c.toggleUserPointerRelease(prefsRepo.current)
-        showStatusToast(when { released -> "Pointer Released"; c.inputMode == InputMode.GAMING_CAPTURED -> "Pointer Captured"; else -> "Pointer Resumed" })
+        showStatusToast(if (released) "Pointer Released" else "Pointer Captured")
     }
 
     override fun onToggleStatsHud() { _hudState.value = _hudState.value.copy(statsHudVisible = !_hudState.value.statsHudVisible) }
@@ -278,11 +256,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
 
     override fun onDismissResizePrompt() { _hudState.value = _hudState.value.copy(resizePromptSize = null) }
 
-    override fun onHoverStateChanged(pointerInsideOverlay: Boolean) {
-        this.pointerInsideOverlay = pointerInsideOverlay
-        if (!pointerInsideOverlay && _hudState.value.commandIslandVisible && !_hudState.value.quickMenuVisible) scheduleAutoHide()
-        else if (pointerInsideOverlay) autoHideRunnable?.let { mainHandler.removeCallbacks(it) }
-    }
+    override fun onDismissCommandIsland() = setCommandIslandVisible(visible = false, openQuick = false)
 
     private inline fun <reified T : Enum<T>> parseEnumExtra(key: String, fallback: T): T {
         val raw = game.intent.getStringExtra(key) ?: return fallback

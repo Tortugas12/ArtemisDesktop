@@ -7,6 +7,7 @@ import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.input.MouseButtonPacket
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopScrollTracker
+import dev.tortugas.artemis.desktop.domain.HighResScrollAccumulator
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
 import dev.tortugas.artemis.desktop.domain.PointerScaler
 import dev.tortugas.artemis.desktop.domain.TouchpadAction
@@ -15,11 +16,13 @@ import dev.tortugas.artemis.desktop.domain.TouchpadCaptureTracker
 internal class PointerDispatchHelper {
     private val touchpadTracker = TouchpadCaptureTracker()
     private val desktopScrollTracker = DesktopScrollTracker()
+    private val scrollAccumulator = HighResScrollAccumulator()
     private var lastButtonState = 0
 
     fun reset() {
         touchpadTracker.reset()
         desktopScrollTracker.reset()
+        scrollAccumulator.reset()
         lastButtonState = 0
     }
 
@@ -87,13 +90,15 @@ internal class PointerDispatchHelper {
                 }
                 TouchpadAction.None -> Unit
             }
+        } else if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
+            dispatchScrollAxes(connection, event)
+            return
         } else {
             val relX = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X).let { if (it != 0f) it else event.x }
             val relY = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).let { if (it != 0f) it else event.y }
             val dx = (relX * effectiveSensitivity).toInt().toShort()
             val dy = (relY * effectiveSensitivity).toInt().toShort()
             if (dx.toInt() != 0 || dy.toInt() != 0) connection.sendMouseMove(dx, dy)
-            dispatchScrollAxes(connection, event)
         }
         dispatchButtons(connection, event.buttonState)
     }
@@ -102,8 +107,9 @@ internal class PointerDispatchHelper {
         if (event.actionMasked != MotionEvent.ACTION_SCROLL) return
         val v = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         val h = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
-        if (v != 0f) connection.sendMouseHighResScroll((v * 120f).toInt().toShort())
-        if (h != 0f) connection.sendMouseHighResHScroll((h * 120f).toInt().toShort())
+        val delta = scrollAccumulator.accumulate(hAxis = h, vAxis = v)
+        if (delta.vScrollUnits.toInt() != 0) connection.sendMouseHighResScroll(delta.vScrollUnits)
+        if (delta.hScrollUnits.toInt() != 0) connection.sendMouseHighResHScroll(delta.hScrollUnits)
     }
 
     fun dispatchButtons(connection: NvConnection, buttonState: Int) {

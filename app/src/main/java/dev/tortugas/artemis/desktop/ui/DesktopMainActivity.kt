@@ -163,7 +163,8 @@ class DesktopMainActivity : ComponentActivity() {
                 SettingsTab.INPUT -> cur.copy(
                     defaultDesktopAppMode = def.defaultDesktopAppMode, defaultGameMode = def.defaultGameMode,
                     trackpadSensitivity = def.trackpadSensitivity, naturalScroll = def.naturalScroll,
-                    cursorBehavior = def.cursorBehavior, captureSystemKeysInGaming = def.captureSystemKeysInGaming,
+                    cursorBehavior = def.cursorBehavior, clickToRecapturePointer = def.clickToRecapturePointer,
+                    captureSystemKeysInGaming = def.captureSystemKeysInGaming,
                     gamepadRumbleEnabled = def.gamepadRumbleEnabled, multiControllerEnabled = def.multiControllerEnabled
                 )
                 SettingsTab.VIDEO -> cur.copy(
@@ -173,7 +174,6 @@ class DesktopMainActivity : ComponentActivity() {
                 )
                 SettingsTab.REMOTE -> cur.copy(
                     clipboardSyncEnabled = def.clipboardSyncEnabled,
-                    commandIslandHoverDelayMs = def.commandIslandHoverDelayMs,
                     showShortcutHintsOnStart = def.showShortcutHintsOnStart
                 )
                 SettingsTab.INTEGRATIONS -> cur.copy(

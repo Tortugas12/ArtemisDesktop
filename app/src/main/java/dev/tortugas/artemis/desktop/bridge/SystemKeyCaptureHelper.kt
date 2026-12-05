@@ -24,6 +24,8 @@ object SystemKeyCaptureHelper {
         }
     }
 
+    fun isKeyboardServiceConnected(): Boolean = KeyboardAccessibilityService.isServiceConnected
+
     fun openAccessibilitySettings(context: Context) {
         val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

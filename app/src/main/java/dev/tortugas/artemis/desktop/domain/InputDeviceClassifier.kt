@@ -210,3 +210,28 @@ class DesktopScrollTracker {
         val ZERO = HighResScrollDelta(0, 0)
     }
 }
+
+class HighResScrollAccumulator {
+    private var accumH = 0f
+    private var accumV = 0f
+
+    fun reset() {
+        accumH = 0f
+        accumV = 0f
+    }
+
+    fun accumulate(hAxis: Float, vAxis: Float): HighResScrollDelta {
+        accumH += hAxis * WHEEL_UNITS_PER_NOTCH
+        accumV += vAxis * WHEEL_UNITS_PER_NOTCH
+
+        val emitH = accumH.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+        val emitV = accumV.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+        accumH -= emitH
+        accumV -= emitV
+        return HighResScrollDelta(emitH.toShort(), emitV.toShort())
+    }
+
+    companion object {
+        private const val WHEEL_UNITS_PER_NOTCH = 120f
+    }
+}

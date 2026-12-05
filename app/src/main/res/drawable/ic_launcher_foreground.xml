@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Dark obsidian glass monitor interior (x=25..83, y=32..68, r=4.5) -->
+    <path
+        android:fillColor="#0B101B"
+        android:pathData="M29.5,32 L78.5,32 A4.5,4.5 0 0,1 83,36.5 L83,63.5 A4.5,4.5 0 0,1 78.5,68 L29.5,68 A4.5,4.5 0 0,1 25,63.5 L25,36.5 A4.5,4.5 0 0,1 29.5,32 Z" />
+
+    <!-- Soft outer bezel glow -->
+    <path
+        android:pathData="M29.5,32 L78.5,32 A4.5,4.5 0 0,1 83,36.5 L83,63.5 A4.5,4.5 0 0,1 78.5,68 L29.5,68 A4.5,4.5 0 0,1 25,63.5 L25,36.5 A4.5,4.5 0 0,1 29.5,32 Z"
+        android:strokeAlpha="0.32"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="84"
+                android:endY="50"
+                android:startX="24"
+                android:startY="50"
+                android:type="linear">
+                <item android:color="#22D3EE" android:offset="0.0" />
+                <item android:color="#38BDF8" android:offset="0.35" />
+                <item android:color="#F59E0B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp cyan-to-ember monitor bezel -->
+    <path
+        android:pathData="M29.5,32 L78.5,32 A4.5,4.5 0 0,1 83,36.5 L83,63.5 A4.5,4.5 0 0,1 78.5,68 L29.5,68 A4.5,4.5 0 0,1 25,63.5 L25,36.5 A4.5,4.5 0 0,1 29.5,32 Z"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.4">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="83"
+                android:endY="50"
+                android:startX="25"
+                android:startY="50"
+                android:type="linear">
+                <item android:color="#22D3EE" android:offset="0.0" />
+                <item android:color="#38BDF8" android:offset="0.35" />
+                <item android:color="#F59E0B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Minimalist monitor stand & base -->
+    <path
+        android:pathData="M48,68 L45.5,77.5 M60,68 L62.5,77.5 M40.5,77.5 L67.5,77.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="67.5"
+                android:endY="73"
+                android:startX="40.5"
+                android:startY="73"
+                android:type="linear">
+                <item android:color="#22D3EE" android:offset="0.0" />
+                <item android:color="#F59E0B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Mathematically exact 8-wedge Artemis segmented circle (cx=54, cy=50, r=12.5, gap=1.8) -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M56.17,50.90 L66.47,50.90 A12.50,12.50 0 0,1 63.45,58.18 Z M54.90,52.17 L62.18,59.45 A12.50,12.50 0 0,1 54.90,62.47 Z M53.10,52.17 L53.10,62.47 A12.50,12.50 0 0,1 45.82,59.45 Z M51.83,50.90 L44.55,58.18 A12.50,12.50 0 0,1 41.53,50.90 Z M51.83,49.10 L41.53,49.10 A12.50,12.50 0 0,1 44.55,41.82 Z M53.10,47.83 L45.82,40.55 A12.50,12.50 0 0,1 53.10,37.53 Z M54.90,47.83 L54.90,37.53 A12.50,12.50 0 0,1 62.18,40.55 Z M56.17,49.10 L63.45,41.82 A12.50,12.50 0 0,1 66.47,49.10 Z" />
+</vector>
