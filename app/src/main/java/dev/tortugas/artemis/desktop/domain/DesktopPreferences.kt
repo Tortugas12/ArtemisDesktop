@@ -20,9 +20,17 @@ enum class CursorBehavior(val label: String) {
 }
 
 @Serializable
-enum class VideoScaleMode(val label: String) {
-    FIT("Fit (Preserve Aspect Ratio)"),
-    FILL("Fill Window")
+enum class AspectRatioMode(
+    val label: String,
+    val shortLabel: String,
+    val ratio: Double?
+) {
+    FIT_TO_WINDOW("Fit to Window", "Fit", null),
+    RATIO_16_9("16:9", "16:9", 16.0 / 9.0),
+    RATIO_16_10("16:10", "16:10", 16.0 / 10.0),
+    RATIO_4_3("4:3", "4:3", 4.0 / 3.0),
+    RATIO_21_9("21:9", "21:9", 21.0 / 9.0),
+    RATIO_32_9("32:9", "32:9", 32.0 / 9.0)
 }
 
 @Serializable
@@ -45,7 +53,8 @@ data class DesktopPreferences(
     val useVirtualDisplay: Boolean = true,
     val displayPreset: DisplayPreset = DisplayPreset.AUTO_MATCH_DISPLAY,
     val preferredRefreshRate: Int = 120,
-    val videoScaleMode: VideoScaleMode = VideoScaleMode.FIT,
+    val aspectRatio: AspectRatioMode = AspectRatioMode.FIT_TO_WINDOW,
+    val desktopUiScalePercent: Int = 100,
     val defaultDesktopAppMode: InputMode = InputMode.DESKTOP_ABSOLUTE,
     val defaultGameMode: InputMode = InputMode.GAMING_CAPTURED,
     val trackpadSensitivity: Float = 1.0f,
@@ -130,6 +139,7 @@ data class DesktopPreferences(
     fun sanitized(): DesktopPreferences = copy(
         trackpadSensitivity = trackpadSensitivity.coerceIn(0.15f, 3.0f),
         bitrateMbps = bitrateMbps.coerceIn(10, 300),
+        desktopUiScalePercent = DisplayResolutionCalculator.sanitizeUiScale(desktopUiScalePercent),
         preferredRefreshRate = when (preferredRefreshRate) {
             0, 60, 120 -> preferredRefreshRate
             else -> 120

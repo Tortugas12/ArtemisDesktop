@@ -41,43 +41,12 @@ import dev.tortugas.artemis.desktop.domain.DesktopLaunchContract
 import dev.tortugas.artemis.desktop.domain.DesktopLaunchRequest
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
-import dev.tortugas.artemis.desktop.domain.DisplayPreset
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.LaunchModeHint
 import dev.tortugas.artemis.desktop.domain.VideoCodecPref
-import dev.tortugas.artemis.desktop.domain.VideoScaleMode
 import dev.tortugas.artemis.desktop.domain.WindowMode
 import dev.tortugas.artemis.desktop.ui.components.DeviceStatusPills
 import dev.tortugas.artemis.desktop.ui.theme.NocturneColors
-
-@Composable
-fun DisplaySettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingChipGroup("Window Mode", WindowMode.entries, prefs.windowMode, {
-            when (it) {
-                WindowMode.WINDOWED -> "Windowed"
-                WindowMode.BORDERLESS_FULLSCREEN -> "Borderless"
-                WindowMode.EXCLUSIVE_FULLSCREEN -> "Fullscreen"
-            }
-        }) { onUpdate(prefs.copy(windowMode = it)) }
-
-        SettingSwitchRow("Use Vibepollo / Apollo Virtual Display", "Matches laptop or external monitor DPI and refresh rate automatically", prefs.useVirtualDisplay) {
-            onUpdate(prefs.copy(useVirtualDisplay = it))
-        }
-        SettingSwitchRow("Auto-adjust resolution on window resize", "Resizes Virtual Display to match window pixels after dragging", prefs.autoResizeOnWindowChange) {
-            onUpdate(prefs.copy(autoResizeOnWindowChange = it))
-        }
-        SettingChipGroup("Resolution / DPI Preset", DisplayPreset.entries, prefs.displayPreset, { it.label }) {
-            onUpdate(prefs.copy(displayPreset = it))
-        }
-        SettingChipGroup("Refresh Rate", listOf(0, 60, 120), prefs.preferredRefreshRate, { if (it == 0) "Auto" else "${it} Hz" }) {
-            onUpdate(prefs.copy(preferredRefreshRate = it))
-        }
-        SettingChipGroup("Video Scale Mode", VideoScaleMode.entries, prefs.videoScaleMode, { it.label }) {
-            onUpdate(prefs.copy(videoScaleMode = it))
-        }
-    }
-}
 
 @Composable
 fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, onUpdate: (DesktopPreferences) -> Unit) {
@@ -250,7 +219,7 @@ fun IntegrationsSettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPrefere
 }
 
 @Composable
-private fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -266,7 +235,7 @@ private fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> SettingChipGroup(
+internal fun <T> SettingChipGroup(
     label: String,
     options: List<T>,
     selected: T,

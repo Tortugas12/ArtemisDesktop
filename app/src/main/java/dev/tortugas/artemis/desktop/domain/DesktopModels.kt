@@ -110,6 +110,8 @@ data class SessionHudState(
     val activeInputSource: ActiveInputSource = ActiveInputSource.TRACKPAD,
     val connectedGamepadCount: Int = 0,
     val resizePromptSize: Pair<Int, Int>? = null,
+    val desktopUiScalePercent: Int = 100,
+    val aspectRatio: AspectRatioMode = AspectRatioMode.FIT_TO_WINDOW,
     val stats: SessionStatsSnapshot = SessionStatsSnapshot(),
     val serverCommands: List<ServerCommandEntry> = emptyList(),
     val lastClipboardSyncSummary: String? = null,

@@ -157,7 +157,8 @@ class DesktopMainActivity : ComponentActivity() {
                 SettingsTab.DISPLAY -> cur.copy(
                     windowMode = def.windowMode, useVirtualDisplay = def.useVirtualDisplay,
                     displayPreset = def.displayPreset, preferredRefreshRate = def.preferredRefreshRate,
-                    videoScaleMode = def.videoScaleMode,
+                    aspectRatio = def.aspectRatio,
+                    desktopUiScalePercent = def.desktopUiScalePercent,
                     autoResizeOnWindowChange = def.autoResizeOnWindowChange
                 )
                 SettingsTab.INPUT -> cur.copy(

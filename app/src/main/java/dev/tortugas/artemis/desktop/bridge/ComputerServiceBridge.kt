@@ -109,10 +109,8 @@ class ComputerServiceBridge(
     }
 
     fun stopAndUnbind() {
-        pairJob?.cancel()
-        pairJob = null
-        readyJob?.cancel()
-        readyJob = null
+        pairJob?.cancel(); pairJob = null
+        readyJob?.cancel(); readyJob = null
         stopPolling()
         if (bound) {
             try { context.unbindService(serviceConnection) } catch (ex: IllegalArgumentException) { LimeLog.warning("ComputerServiceBridge unbind ignored: ${ex.message}") }
@@ -262,13 +260,14 @@ class ComputerServiceBridge(
             return DesktopResult.Failure(DesktopError.Retryable("Host is offline or not ready yet."))
         }
         return try {
-            DesktopPrefsRepository.syncToLegacyPrefs(activity, prefs)
+            val resolvedMode = prefs.resolveInputMode(app, modeOverride)
+            DesktopPrefsRepository.syncToLegacyPrefs(activity, prefs, inputMode = resolvedMode)
             val nvApp = NvApp(app.name, app.appUuid, app.appId, app.isHdrSupported)
             val resolvedWindow = prefs.resolveWindowMode(app, windowOverride)
             val resolvedVd = prefs.resolveVirtualDisplay(app, virtualDisplayOverride)
             val intent = createStartIntent(activity, nvApp, details, cmBinder, resolvedVd)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            intent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, prefs.resolveInputMode(app, modeOverride).name)
+            intent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, resolvedMode.name)
             intent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, resolvedWindow.name)
             if (!returnPackage.isNullOrBlank()) intent.putExtra(DesktopSessionHost.EXTRA_RETURN_PACKAGE, returnPackage)
             _state.value = _state.value.copy(lastSessionHostUuid = app.hostUuid, lastSessionAppId = app.appId)

@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.DesktopOverlayCallbacks
+import dev.tortugas.artemis.desktop.domain.AspectRatioMode
+import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.SessionHudState
 import dev.tortugas.artemis.desktop.domain.WindowMode
@@ -146,7 +148,8 @@ fun StatsHudOverlay(hud: SessionHudState) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Text("${hud.stats.codecLabel} • ${hud.stats.resolutionLabel}", style = MaterialTheme.typography.labelMedium, color = NocturneColors.AccentDesktop)
+        val scaleTag = if (hud.inputMode == InputMode.DESKTOP_ABSOLUTE) "${hud.desktopUiScalePercent}%" else "100%"
+        Text("${hud.stats.codecLabel} • ${hud.stats.resolutionLabel} ($scaleTag • ${hud.aspectRatio.shortLabel})", style = MaterialTheme.typography.labelMedium, color = NocturneColors.AccentDesktop)
         Text("${hud.stats.fps} FPS • Decode ${"%.1f".format(hud.stats.decodeLatencyMs)} ms", style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextPrimary)
         Text("Input: ${hud.activeInputSource.name} • Pads: ${hud.connectedGamepadCount}", style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextSecondary)
     }
@@ -167,6 +170,24 @@ fun QuickCommandsPopover(hud: SessionHudState, callbacks: DesktopOverlayCallback
             IslandButton("Host -> Clipboard", DesktopIcons.Clipboard, NocturneColors.TextPrimary, callbacks::onSyncClipboardFromHost)
             IslandButton("Quit Host App", DesktopIcons.Power, NocturneColors.Danger) {
                 callbacks.onDisconnect(quitHostApp = true)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("UI Scale", style = MaterialTheme.typography.labelMedium, color = NocturneColors.TextMuted)
+            DisplayResolutionCalculator.SUPPORTED_UI_SCALES.forEach { pct ->
+                val active = hud.desktopUiScalePercent == pct
+                IslandButton("${pct}%", null, if (active) NocturneColors.AccentDesktop else NocturneColors.TextSecondary) {
+                    callbacks.onSetDesktopUiScale(pct)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Aspect", style = MaterialTheme.typography.labelMedium, color = NocturneColors.TextMuted)
+            AspectRatioMode.entries.forEach { ratio ->
+                val active = hud.aspectRatio == ratio
+                IslandButton(ratio.shortLabel, null, if (active) NocturneColors.AccentDesktop else NocturneColors.TextSecondary) {
+                    callbacks.onSetAspectRatio(ratio)
+                }
             }
         }
         if (hud.serverCommands.isNotEmpty()) {

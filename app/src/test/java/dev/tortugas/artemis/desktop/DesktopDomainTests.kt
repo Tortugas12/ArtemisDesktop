@@ -3,6 +3,7 @@ package dev.tortugas.artemis.desktop
 import dev.tortugas.artemis.desktop.domain.ActiveInputSource
 import dev.tortugas.artemis.desktop.domain.AppEntry
 import dev.tortugas.artemis.desktop.domain.AppModeOverride
+import dev.tortugas.artemis.desktop.domain.AspectRatioMode
 import dev.tortugas.artemis.desktop.domain.DesktopError
 import dev.tortugas.artemis.desktop.domain.DesktopKeyCodes
 import dev.tortugas.artemis.desktop.domain.DesktopLaunchContract
@@ -12,6 +13,8 @@ import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
 import dev.tortugas.artemis.desktop.domain.DesktopResult
 import dev.tortugas.artemis.desktop.domain.DesktopScrollTracker
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
+import dev.tortugas.artemis.desktop.domain.DisplayPreset
+import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
 import dev.tortugas.artemis.desktop.domain.HighResScrollAccumulator
 import dev.tortugas.artemis.desktop.domain.HighResScrollDelta
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
@@ -605,5 +608,115 @@ class DesktopDomainTests {
         assertEquals(WindowMode.BORDERLESS_FULLSCREEN, prefs.windowMode)
         assertEquals(150, prefs.bitrateMbps)
         assertTrue(prefs.clickToRecapturePointer)
+    }
+
+    @Test
+    fun `displayResolutionCalculator applies 100-225 percent UI scale in Desktop Mode and ignores scale in Gaming Mode`() {
+        val expectedDesktop = mapOf(
+            100 to (2880 to 1800),
+            125 to (2304 to 1440),
+            150 to (1920 to 1200),
+            175 to (1646 to 1028),
+            200 to (1440 to 900),
+            225 to (1280 to 800)
+        )
+        expectedDesktop.forEach { (scale, expected) ->
+            val out = DisplayResolutionCalculator.compute(
+                preset = DisplayPreset.AUTO_MATCH_DISPLAY,
+                aspectRatio = AspectRatioMode.FIT_TO_WINDOW,
+                desktopUiScalePercent = scale,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                panelWidth = 2880,
+                panelHeight = 1800
+            )
+            assertEquals(expected.first to expected.second, out.width to out.height)
+            assertEquals(scale, out.appliedUiScalePercent)
+        }
+
+        val gamingAuto = DisplayResolutionCalculator.compute(
+            preset = DisplayPreset.AUTO_MATCH_DISPLAY,
+            aspectRatio = AspectRatioMode.FIT_TO_WINDOW,
+            desktopUiScalePercent = 225,
+            inputMode = InputMode.GAMING_CAPTURED,
+            panelWidth = 2880,
+            panelHeight = 1800
+        )
+        assertEquals(2880 to 1800, gamingAuto.width to gamingAuto.height)
+        assertEquals(100, gamingAuto.appliedUiScalePercent)
+
+        val gamingUltrawide = DisplayResolutionCalculator.compute(
+            preset = DisplayPreset.QHD_1440P,
+            aspectRatio = AspectRatioMode.RATIO_21_9,
+            desktopUiScalePercent = 200,
+            inputMode = InputMode.GAMING_CAPTURED,
+            panelWidth = 2880,
+            panelHeight = 1800
+        )
+        assertEquals(3440 to 1440, gamingUltrawide.width to gamingUltrawide.height)
+        assertEquals(100, gamingUltrawide.appliedUiScalePercent)
+    }
+
+    @Test
+    fun `displayResolutionCalculator computes real-monitor dimensions for fixed presets across all aspect ratios`() {
+        val cases = listOf(
+            Triple(DisplayPreset.DESKTOP_1080P, AspectRatioMode.RATIO_16_9, 1920 to 1080),
+            Triple(DisplayPreset.DESKTOP_1080P, AspectRatioMode.RATIO_16_10, 1728 to 1080),
+            Triple(DisplayPreset.DESKTOP_1080P, AspectRatioMode.RATIO_4_3, 1440 to 1080),
+            Triple(DisplayPreset.DESKTOP_1080P, AspectRatioMode.RATIO_21_9, 2560 to 1080),
+            Triple(DisplayPreset.DESKTOP_1080P, AspectRatioMode.RATIO_32_9, 3840 to 1080),
+            Triple(DisplayPreset.QHD_1440P, AspectRatioMode.RATIO_16_9, 2560 to 1440),
+            Triple(DisplayPreset.QHD_1440P, AspectRatioMode.RATIO_16_10, 2304 to 1440),
+            Triple(DisplayPreset.QHD_1440P, AspectRatioMode.RATIO_4_3, 1920 to 1440),
+            Triple(DisplayPreset.QHD_1440P, AspectRatioMode.RATIO_21_9, 3440 to 1440),
+            Triple(DisplayPreset.QHD_1440P, AspectRatioMode.RATIO_32_9, 5120 to 1440),
+            Triple(DisplayPreset.UHD_4K, AspectRatioMode.RATIO_16_9, 3840 to 2160),
+            Triple(DisplayPreset.UHD_4K, AspectRatioMode.RATIO_16_10, 3456 to 2160),
+            Triple(DisplayPreset.UHD_4K, AspectRatioMode.RATIO_4_3, 2880 to 2160),
+            Triple(DisplayPreset.UHD_4K, AspectRatioMode.RATIO_21_9, 5120 to 2160),
+            Triple(DisplayPreset.UHD_4K, AspectRatioMode.RATIO_32_9, 7680 to 2160)
+        )
+        cases.forEach { (preset, ratio, expected) ->
+            val out = DisplayResolutionCalculator.compute(
+                preset = preset,
+                aspectRatio = ratio,
+                desktopUiScalePercent = 100,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                panelWidth = 2880,
+                panelHeight = 1800
+            )
+            assertEquals("Mismatch for $preset / $ratio", expected.first to expected.second, out.width to out.height)
+        }
+    }
+
+    @Test
+    fun `displayResolutionCalculator clamps tiny scaled windows while preserving aspect ratio and even alignment`() {
+        AspectRatioMode.entries.forEach { ratio ->
+            val out = DisplayResolutionCalculator.compute(
+                preset = DisplayPreset.MATCH_WINDOW_SIZE,
+                aspectRatio = ratio,
+                desktopUiScalePercent = 225,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                panelWidth = 2880,
+                panelHeight = 1800,
+                windowWidth = 1000,
+                windowHeight = 700
+            )
+            assertTrue("Width too small for $ratio: ${out.width}", out.width >= DisplayResolutionCalculator.MIN_WIDTH)
+            assertTrue("Height too small for $ratio: ${out.height}", out.height >= DisplayResolutionCalculator.MIN_HEIGHT)
+            assertEquals("Width not even for $ratio: ${out.width}", 0, out.width % 2)
+            assertEquals("Height not even for $ratio: ${out.height}", 0, out.height % 2)
+        }
+    }
+
+    @Test
+    fun `preferences codec migrates legacy rev_06 JSON with removed videoScaleMode to rev_07 defaults and sanitizes invalid UI scales`() {
+        val rev06Json = """{"windowMode":"WINDOWED","videoScaleMode":"FILL","desktopUiScalePercent":137,"bitrateMbps":180}"""
+        val decoded = DesktopPreferencesCodec.decode(rev06Json)
+        assertTrue(decoded is DesktopResult.Success)
+        val prefs = (decoded as DesktopResult.Success).value
+        assertEquals(WindowMode.WINDOWED, prefs.windowMode)
+        assertEquals(AspectRatioMode.FIT_TO_WINDOW, prefs.aspectRatio)
+        assertEquals(100, prefs.desktopUiScalePercent)
+        assertEquals(180, prefs.bitrateMbps)
     }
 }

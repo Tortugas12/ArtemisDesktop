@@ -18,7 +18,11 @@ import com.limelight.binding.input.KeyboardTranslator
 import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.http.NvHTTP
 import com.limelight.ui.StreamContainer
+import dev.tortugas.artemis.desktop.domain.AspectRatioMode
+import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
+import dev.tortugas.artemis.desktop.domain.DisplayPreset
+import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.ServerCommandEntry
 import dev.tortugas.artemis.desktop.domain.SessionHudState
@@ -48,6 +52,8 @@ interface DesktopOverlayCallbacks {
     fun onAcceptResizeToWindow(width: Int, height: Int)
     fun onDismissResizePrompt()
     fun onDismissCommandIsland()
+    fun onSetDesktopUiScale(scalePercent: Int)
+    fun onSetAspectRatio(aspectRatio: AspectRatioMode)
 }
 
 class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
@@ -61,6 +67,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     private var httpConn: NvHTTP? = null
     private var inputController: DesktopInputController? = null
     private var overlayView: ComposeView? = null
+    private var streamContainerRef: StreamContainer? = null
     private var returnPackage: String? = null
     private var statusBannerRunnable: Runnable? = null
     private var attachTimestampMs = 0L
@@ -71,7 +78,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     val hudState: StateFlow<SessionHudState> = _hudState.asStateFlow()
 
     fun attach(container: StreamContainer, connection: NvConnection?, translator: KeyboardTranslator?, http: NvHTTP?) {
-        httpConn = http
+        httpConn = http; streamContainerRef = container
         attachTimestampMs = SystemClock.elapsedRealtime()
         lastRequestedResize = null
         if (!sessionRegistered) { sessionRegistered = true; DesktopSessionRegistry.onSessionAttached() }
@@ -88,7 +95,8 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         _hudState.value = SessionHudState(
             hostName = game.intent.getStringExtra(Game.EXTRA_PC_NAME) ?: "Remote Host",
             appName = game.intent.getStringExtra(Game.EXTRA_APP_NAME) ?: "Stream",
-            inputMode = initialInputMode, windowMode = actualInitialWindow, serverCommands = cmds
+            inputMode = initialInputMode, windowMode = actualInitialWindow, serverCommands = cmds,
+            desktopUiScalePercent = prefs.desktopUiScalePercent, aspectRatio = prefs.aspectRatio
         )
         if (prefs.showShortcutHintsOnStart && !isResizeReconnect) showStatusToast("Ctrl+Alt+Shift+M Mode • Ctrl+Alt+Shift+X Island", 3000L)
 
@@ -115,7 +123,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
 
         container.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             if (SystemClock.elapsedRealtime() - attachTimestampMs < 1500L) return@addOnLayoutChangeListener
-            windowController.onSurfaceSizeChanged(r - l, b - t, game.streamWidth, game.streamHeight, _hudState.value.windowMode) { suggested ->
+            windowController.onSurfaceSizeChanged(r - l, b - t, game.streamWidth, game.streamHeight, _hudState.value.windowMode, prefsRepo.current, _hudState.value.inputMode) { suggested ->
                 if (suggested == null) { _hudState.value = _hudState.value.copy(resizePromptSize = null); return@onSurfaceSizeChanged }
                 if (suggested == lastRequestedResize) return@onSurfaceSizeChanged
                 if (prefsRepo.current.autoResizeOnWindowChange) triggerResizeReconnect(suggested.first, suggested.second)
@@ -171,7 +179,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         statusBannerRunnable?.let { mainHandler.removeCallbacks(it) }
         statusBannerRunnable = null
         if (sessionRegistered) { sessionRegistered = false; DesktopSessionRegistry.onSessionDetached() }
-        hardwareMonitor.stop(); windowController.destroy(); scope.cancel(); overlayView = null
+        hardwareMonitor.stop(); windowController.destroy(); scope.cancel(); overlayView = null; streamContainerRef = null
     }
 
     private fun handleShortcut(action: DesktopShortcutAction) = when (action) {
@@ -198,21 +206,36 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
 
     override fun onToggleInputMode() {
         val next = if (_hudState.value.inputMode == InputMode.DESKTOP_ABSOLUTE) InputMode.GAMING_CAPTURED else InputMode.DESKTOP_ABSOLUTE
-        inputController?.applyMode(next, prefsRepo.current)
-        _hudState.value = _hudState.value.copy(inputMode = next)
-        showStatusToast(if (next == InputMode.DESKTOP_ABSOLUTE) "Desktop Mode" else "Gaming Mode")
+        val prefs = prefsRepo.current; inputController?.applyMode(next, prefs); _hudState.value = _hudState.value.copy(inputMode = next)
+        if (prefs.desktopUiScalePercent != 100) applyLiveDisplayChange(prefs, next, if (next == InputMode.DESKTOP_ABSOLUTE) "Desktop (${prefs.desktopUiScalePercent}%)" else "Gaming (100%)")
+        else showStatusToast(if (next == InputMode.DESKTOP_ABSOLUTE) "Desktop Mode" else "Gaming Mode")
     }
-
+    override fun onSetDesktopUiScale(scalePercent: Int) {
+        val updated = prefsRepo.update { it.copy(desktopUiScalePercent = scalePercent) }
+        _hudState.value = _hudState.value.copy(desktopUiScalePercent = updated.desktopUiScalePercent)
+        if (_hudState.value.inputMode == InputMode.GAMING_CAPTURED) { showStatusToast("Saved ${updated.desktopUiScalePercent}% for Desktop Mode"); return }
+        setCommandIslandVisible(visible = false, openQuick = false)
+        applyLiveDisplayChange(updated, _hudState.value.inputMode, "UI Scale ${updated.desktopUiScalePercent}%")
+    }
+    override fun onSetAspectRatio(aspectRatio: AspectRatioMode) {
+        val updated = prefsRepo.update { it.copy(aspectRatio = aspectRatio) }
+        _hudState.value = _hudState.value.copy(aspectRatio = updated.aspectRatio)
+        setCommandIslandVisible(visible = false, openQuick = false)
+        applyLiveDisplayChange(updated, _hudState.value.inputMode, "Aspect ${updated.aspectRatio.shortLabel}")
+    }
+    private fun applyLiveDisplayChange(prefs: DesktopPreferences, mode: InputMode, label: String) {
+        val probe = DesktopWindowController.detectBestDisplayMode(game)
+        val winW = streamContainerRef?.width?.takeIf { it > 0 }; val winH = streamContainerRef?.height?.takeIf { it > 0 }
+        val effectivePreset = if (_hudState.value.windowMode == WindowMode.WINDOWED && prefs.displayPreset == DisplayPreset.AUTO_MATCH_DISPLAY) DisplayPreset.MATCH_WINDOW_SIZE else prefs.displayPreset
+        val target = DisplayResolutionCalculator.compute(effectivePreset, prefs.aspectRatio, prefs.desktopUiScalePercent, mode, probe.width, probe.height, winW, winH)
+        if (target.width == game.streamWidth && target.height == game.streamHeight) showStatusToast("$label (${target.label})")
+        else triggerResizeReconnect(target.width, target.height)
+    }
     override fun onToggleWindowMode() {
-        val currentlyWindowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            game.isInMultiWindowMode
-        } else {
-            _hudState.value.windowMode == WindowMode.WINDOWED
-        }
+        val currentlyWindowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) game.isInMultiWindowMode else _hudState.value.windowMode == WindowMode.WINDOWED
         val next = if (currentlyWindowed) WindowMode.BORDERLESS_FULLSCREEN else WindowMode.WINDOWED
-        windowController.applyWindowMode(next, fromUserInput = true) { enteredFullscreen, msg ->
-            val resolved = if (enteredFullscreen) WindowMode.BORDERLESS_FULLSCREEN else WindowMode.WINDOWED
-            _hudState.value = _hudState.value.copy(windowMode = resolved)
+        windowController.applyWindowMode(next, fromUserInput = true) { entered, msg ->
+            _hudState.value = _hudState.value.copy(windowMode = if (entered) WindowMode.BORDERLESS_FULLSCREEN else WindowMode.WINDOWED)
             msg?.let { showStatusToast(it) }
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

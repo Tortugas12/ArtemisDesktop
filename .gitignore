@@ -55,3 +55,4 @@ keystore.properties
 *_crash_fix.md
 *_modifications_rev_*.md
 .kotlin/
+gradle/gradle-daemon-jvm.properties

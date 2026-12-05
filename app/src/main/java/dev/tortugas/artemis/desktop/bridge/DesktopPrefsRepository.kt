@@ -10,9 +10,9 @@ import dev.tortugas.artemis.desktop.domain.AudioChannelConfig
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
 import dev.tortugas.artemis.desktop.domain.DesktopResult
-import dev.tortugas.artemis.desktop.domain.DisplayPreset
+import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
+import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.VideoCodecPref
-import dev.tortugas.artemis.desktop.domain.VideoScaleMode
 import dev.tortugas.artemis.desktop.domain.WindowMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -86,9 +86,14 @@ class DesktopPrefsRepository(private val appContext: Context) {
             }
         }
 
-        fun syncToLegacyPrefs(context: Context, prefs: DesktopPreferences) {
+        fun syncToLegacyPrefs(
+            context: Context,
+            prefs: DesktopPreferences,
+            inputMode: InputMode = InputMode.DESKTOP_ABSOLUTE,
+            windowBounds: Pair<Int, Int>? = null
+        ) {
             val legacy = PreferenceManager.getDefaultSharedPreferences(context)
-            val (width, height) = resolveTargetDimensions(context, prefs.displayPreset)
+            val computed = resolveTargetResolution(context, prefs, inputMode, windowBounds)
             val targetFps = resolveTargetRefreshRate(context, prefs.preferredRefreshRate)
 
             val videoFormat = when (prefs.videoCodec) {
@@ -102,20 +107,16 @@ class DesktopPrefsRepository(private val appContext: Context) {
                 AudioChannelConfig.SURROUND_51 -> "51"
                 AudioChannelConfig.SURROUND_71 -> "71"
             }
-            val scaleMode = when (prefs.videoScaleMode) {
-                VideoScaleMode.FIT -> "fit"
-                VideoScaleMode.FILL -> "fill"
-            }
 
             legacy.edit {
-                putString("list_resolution", "${width}x${height}")
+                putString("list_resolution", computed.label)
                 putString("list_fps", targetFps.toString())
                 putInt("seekbar_bitrate_kbps", prefs.bitrateMbps * 1000)
                 putString("video_format", videoFormat)
                 putBoolean("checkbox_ultra_low_latency", prefs.qualcommUllDecoder)
                 putBoolean("checkbox_enable_hdr", prefs.hdr10BitEnabled)
                 putBoolean("checkbox_use_virtual_display", prefs.useVirtualDisplay)
-                putString("list_video_scale_mode", scaleMode)
+                putString("list_video_scale_mode", "fit")
                 putString("list_audio_config", audioConfig)
                 putBoolean("checkbox_full_screen", prefs.windowMode != WindowMode.WINDOWED)
                 putBoolean("checkbox_multi_controller", prefs.multiControllerEnabled)
@@ -131,11 +132,29 @@ class DesktopPrefsRepository(private val appContext: Context) {
             }
         }
 
-        private fun resolveTargetDimensions(context: Context, preset: DisplayPreset): Pair<Int, Int> {
-            preset.width?.let { w -> preset.height?.let { h -> return w to h } }
+        fun resolveTargetResolution(
+            context: Context,
+            prefs: DesktopPreferences,
+            inputMode: InputMode = InputMode.DESKTOP_ABSOLUTE,
+            windowBounds: Pair<Int, Int>? = null
+        ) = DisplayResolutionCalculator.compute(
+            preset = prefs.displayPreset,
+            aspectRatio = prefs.aspectRatio,
+            desktopUiScalePercent = prefs.desktopUiScalePercent,
+            inputMode = inputMode,
+            panelWidth = probePanelSize(context).first,
+            panelHeight = probePanelSize(context).second,
+            windowWidth = windowBounds?.first,
+            windowHeight = windowBounds?.second
+        )
+
+        private fun probePanelSize(context: Context): Pair<Int, Int> {
             val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
             val mode = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.mode
-            return if (mode != null && mode.physicalWidth > 0 && mode.physicalHeight > 0) {
+            return if (mode != null &&
+                mode.physicalWidth >= DisplayResolutionCalculator.MIN_WIDTH &&
+                mode.physicalHeight >= DisplayResolutionCalculator.MIN_HEIGHT
+            ) {
                 mode.physicalWidth to mode.physicalHeight
             } else {
                 1920 to 1080

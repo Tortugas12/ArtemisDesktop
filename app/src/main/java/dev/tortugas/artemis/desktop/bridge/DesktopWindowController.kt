@@ -15,7 +15,10 @@ import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import dev.tortugas.artemis.desktop.domain.PointerScaler
+import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.DisplayPreset
+import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
+import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.WindowMode
 
 data class DisplayProbeResult(
@@ -104,6 +107,8 @@ class DesktopWindowController(private val activity: Activity) {
         streamWidth: Int,
         streamHeight: Int,
         windowMode: WindowMode,
+        prefs: DesktopPreferences,
+        inputMode: InputMode,
         onSuggestResize: (Pair<Int, Int>?) -> Unit
     ) {
         pendingResizeRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -111,11 +116,27 @@ class DesktopWindowController(private val activity: Activity) {
             onSuggestResize(null)
             return
         }
-        if (!PointerScaler.shouldTriggerAutoResize(newWidth, newHeight, streamWidth, streamHeight)) {
+        val probe = detectBestDisplayMode(activity)
+        val effectivePreset = if (prefs.displayPreset == DisplayPreset.AUTO_MATCH_DISPLAY) {
+            DisplayPreset.MATCH_WINDOW_SIZE
+        } else {
+            prefs.displayPreset
+        }
+        val computed = DisplayResolutionCalculator.compute(
+            preset = effectivePreset,
+            aspectRatio = prefs.aspectRatio,
+            desktopUiScalePercent = prefs.desktopUiScalePercent,
+            inputMode = inputMode,
+            panelWidth = probe.width,
+            panelHeight = probe.height,
+            windowWidth = newWidth,
+            windowHeight = newHeight
+        )
+        if (!DisplayResolutionCalculator.shouldTriggerResize(computed.width, computed.height, streamWidth, streamHeight)) {
             onSuggestResize(null)
             return
         }
-        val targetResolution = PointerScaler.computeEvenWindowResolution(newWidth, newHeight)
+        val targetResolution = computed.width to computed.height
         val runnable = Runnable {
             onSuggestResize(targetResolution)
         }
