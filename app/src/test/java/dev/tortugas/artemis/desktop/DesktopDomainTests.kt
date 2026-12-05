@@ -26,6 +26,7 @@ import dev.tortugas.artemis.desktop.domain.MetaKeyDisposition
 import dev.tortugas.artemis.desktop.domain.MetaKeyPolicy
 import dev.tortugas.artemis.desktop.domain.ModifierState
 import dev.tortugas.artemis.desktop.domain.PointerScaler
+import dev.tortugas.artemis.desktop.domain.ServerCommandEntry
 import dev.tortugas.artemis.desktop.domain.ShortcutChordDetector
 import dev.tortugas.artemis.desktop.domain.TouchpadAction
 import dev.tortugas.artemis.desktop.domain.TouchpadCaptureTracker
@@ -790,5 +791,41 @@ class DesktopDomainTests {
         assertEquals(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, updatedWin.activeScalingStrategy(WindowMode.WINDOWED))
         assertEquals(3, updatedWin.activeIntegerScale(WindowMode.WINDOWED))
         assertEquals(2, updatedWin.activeIntegerScale(WindowMode.EXCLUSIVE_FULLSCREEN))
+    }
+
+    @Test
+    fun `findDpiServerCommandId matches Vibepollo SetDpi command names and rejects non-matches`() {
+        val commands = listOf(
+            ServerCommandEntry("0", "Launch Playnite"),
+            ServerCommandEntry("1", "DPI 150%"),
+            ServerCommandEntry("2", "DPI 125"),
+            ServerCommandEntry("3", "Set DPI 175%"),
+            ServerCommandEntry("4", "200% DPI"),
+            ServerCommandEntry("5", "DPI 1500")
+        )
+        assertEquals(1, DisplayResolutionCalculator.findDpiServerCommandId(commands, 150))
+        assertEquals(2, DisplayResolutionCalculator.findDpiServerCommandId(commands, 125))
+        assertEquals(3, DisplayResolutionCalculator.findDpiServerCommandId(commands, 175))
+        assertEquals(4, DisplayResolutionCalculator.findDpiServerCommandId(commands, 200))
+        assertNull(DisplayResolutionCalculator.findDpiServerCommandId(commands, 225))
+        assertNull(DisplayResolutionCalculator.findDpiServerCommandId(commands, 0))
+    }
+
+    @Test
+    fun `withNativeDpiForWindowMode updates Fullscreen and Windowed independently and sanitizes invalid values`() {
+        val prefs = DesktopPreferences(
+            fullscreenScalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+            windowedScalingStrategy = DesktopScalingStrategy.INTEGER_SCALING
+        )
+        val withFsDpi = prefs.withNativeDpiForWindowMode(WindowMode.BORDERLESS_FULLSCREEN, 150)
+        assertEquals(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, withFsDpi.fullscreenScalingStrategy)
+        assertEquals(150, withFsDpi.activeNativeDpiPercent(WindowMode.BORDERLESS_FULLSCREEN))
+        assertEquals(DesktopScalingStrategy.INTEGER_SCALING, withFsDpi.windowedScalingStrategy)
+        assertEquals(0, withFsDpi.activeNativeDpiPercent(WindowMode.WINDOWED))
+
+        val withWinInvalid = withFsDpi.withNativeDpiForWindowMode(WindowMode.WINDOWED, 137)
+        assertEquals(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, withWinInvalid.windowedScalingStrategy)
+        assertEquals(0, withWinInvalid.activeNativeDpiPercent(WindowMode.WINDOWED))
+        assertEquals(150, withWinInvalid.activeNativeDpiPercent(WindowMode.EXCLUSIVE_FULLSCREEN))
     }
 }

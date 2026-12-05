@@ -151,7 +151,9 @@ fun StatsHudOverlay(hud: SessionHudState) {
     ) {
         val scaleTag = when {
             hud.inputMode != InputMode.DESKTOP_ABSOLUTE -> "1:1"
-            hud.activeScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI -> "1:1 DPI"
+            hud.activeScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI -> {
+                if (hud.activeNativeDpiPercent > 0) "1:1 • ${hud.activeNativeDpiPercent}% DPI" else "1:1 DPI"
+            }
             else -> "${hud.activeIntegerScale}x"
         }
         Text("${hud.stats.codecLabel} • ${hud.stats.resolutionLabel} ($scaleTag • ${hud.aspectRatio.shortLabel})", style = MaterialTheme.typography.labelMedium, color = NocturneColors.AccentDesktop)
@@ -188,6 +190,18 @@ fun QuickCommandsPopover(hud: SessionHudState, callbacks: DesktopOverlayCallback
                 val active = !dpiActive && hud.activeIntegerScale == factor
                 IslandButton("${factor}x", null, if (active) NocturneColors.AccentDesktop else NocturneColors.TextSecondary) {
                     callbacks.onSetScalingProfile(DesktopScalingStrategy.INTEGER_SCALING, factor)
+                }
+            }
+        }
+        if (hud.activeScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("DPI", style = MaterialTheme.typography.labelMedium, color = NocturneColors.TextMuted)
+                DisplayResolutionCalculator.SUPPORTED_NATIVE_DPI_PERCENTS.forEach { pct ->
+                    val active = hud.activeNativeDpiPercent == pct
+                    val label = if (pct == 0) "Host" else "${pct}%"
+                    IslandButton(label, null, if (active) NocturneColors.AccentDesktop else NocturneColors.TextSecondary) {
+                        callbacks.onSetNativeDpiPercent(pct)
+                    }
                 }
             }
         }

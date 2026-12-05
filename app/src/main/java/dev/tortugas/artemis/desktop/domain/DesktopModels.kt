@@ -112,6 +112,7 @@ data class SessionHudState(
     val resizePromptSize: Pair<Int, Int>? = null,
     val activeScalingStrategy: DesktopScalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
     val activeIntegerScale: Int = 1,
+    val activeNativeDpiPercent: Int = 0,
     val aspectRatio: AspectRatioMode = AspectRatioMode.FIT_TO_WINDOW,
     val stats: SessionStatsSnapshot = SessionStatsSnapshot(),
     val serverCommands: List<ServerCommandEntry> = emptyList(),

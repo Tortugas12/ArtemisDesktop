@@ -81,8 +81,12 @@ fun DiagnosticsModal(
             DiagSection("Display Probe") {
                 DiagRow("Native Panel", "${displayProbe.width} × ${displayProbe.height} @ ${displayProbe.maxRefreshRateHz} Hz")
                 DiagRow("Preferred Preset", "${prefs.displayPreset.name} (${prefs.preferredRefreshRate} Hz)")
-                val fsLabel = if (prefs.fullscreenScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) "Vibepollo DPI" else "Integer ${prefs.fullscreenIntegerScale}x"
-                val winLabel = if (prefs.windowedScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) "Vibepollo DPI" else "Integer ${prefs.windowedIntegerScale}x"
+                val fsLabel = if (prefs.fullscreenScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) {
+                    if (prefs.fullscreenNativeDpiPercent > 0) "Vibepollo DPI (${prefs.fullscreenNativeDpiPercent}%)" else "Vibepollo DPI (Host)"
+                } else "Integer ${prefs.fullscreenIntegerScale}x"
+                val winLabel = if (prefs.windowedScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) {
+                    if (prefs.windowedNativeDpiPercent > 0) "Vibepollo DPI (${prefs.windowedNativeDpiPercent}%)" else "Vibepollo DPI (Host)"
+                } else "Integer ${prefs.windowedIntegerScale}x"
                 DiagRow("Desktop Scaling / Aspect", "FS: $fsLabel • Win: $winLabel • ${prefs.aspectRatio.shortLabel}")
                 DiagRow("Auto-Resize Window", if (prefs.autoResizeOnWindowChange) "Enabled" else "Manual Prompt")
             }

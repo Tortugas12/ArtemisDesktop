@@ -31,8 +31,26 @@ object DisplayResolutionCalculator {
 
     val SUPPORTED_INTEGER_SCALES: List<Int> = listOf(1, 2, 3)
 
+    // 0 = Host Default (do not send a SetDpi server command)
+    val SUPPORTED_NATIVE_DPI_PERCENTS: List<Int> = listOf(0, 100, 125, 150, 175, 200, 225)
+
     fun sanitizeIntegerScale(factor: Int): Int {
         return if (factor in SUPPORTED_INTEGER_SCALES) factor else 1
+    }
+
+    fun sanitizeNativeDpiPercent(percent: Int): Int {
+        return if (percent in SUPPORTED_NATIVE_DPI_PERCENTS) percent else 0
+    }
+
+    /**
+     * Matches Vibepollo Server Commands named like "DPI 150%", "DPI 150", "Set DPI 150%", or "150% DPI".
+     * Returns the integer command ID to pass to Game.sendExecServerCmd(id), or null if not configured.
+     */
+    fun findDpiServerCommandId(commands: List<ServerCommandEntry>, dpiPercent: Int): Int? {
+        if (dpiPercent <= 0) return null
+        val pattern = Regex("""(?i)(?:\bdpi\b[^0-9]*\b$dpiPercent%?(?:\b|$)|(?:^|\b)$dpiPercent%?\s*\bdpi\b)""")
+        val match = commands.firstOrNull { pattern.containsMatchIn(it.name.trim()) } ?: return null
+        return match.id.toIntOrNull()
     }
 
     fun compute(

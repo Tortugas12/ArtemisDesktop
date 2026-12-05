@@ -62,8 +62,10 @@ data class DesktopPreferences(
     val aspectRatio: AspectRatioMode = AspectRatioMode.FIT_TO_WINDOW,
     val fullscreenScalingStrategy: DesktopScalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
     val fullscreenIntegerScale: Int = 1,
+    val fullscreenNativeDpiPercent: Int = 0,
     val windowedScalingStrategy: DesktopScalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
     val windowedIntegerScale: Int = 1,
+    val windowedNativeDpiPercent: Int = 0,
     val defaultDesktopAppMode: InputMode = InputMode.DESKTOP_ABSOLUTE,
     val defaultGameMode: InputMode = InputMode.GAMING_CAPTURED,
     val trackpadSensitivity: Float = 1.0f,
@@ -164,11 +166,25 @@ data class DesktopPreferences(
         }
     }
 
+    fun activeNativeDpiPercent(targetWindowMode: WindowMode): Int =
+        if (targetWindowMode == WindowMode.WINDOWED) windowedNativeDpiPercent else fullscreenNativeDpiPercent
+
+    fun withNativeDpiForWindowMode(targetWindowMode: WindowMode, dpiPercent: Int): DesktopPreferences {
+        val safeDpi = DisplayResolutionCalculator.sanitizeNativeDpiPercent(dpiPercent)
+        return if (targetWindowMode == WindowMode.WINDOWED) {
+            copy(windowedScalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, windowedNativeDpiPercent = safeDpi)
+        } else {
+            copy(fullscreenScalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, fullscreenNativeDpiPercent = safeDpi)
+        }
+    }
+
     fun sanitized(): DesktopPreferences = copy(
         trackpadSensitivity = trackpadSensitivity.coerceIn(0.15f, 3.0f),
         bitrateMbps = bitrateMbps.coerceIn(10, 300),
         fullscreenIntegerScale = DisplayResolutionCalculator.sanitizeIntegerScale(fullscreenIntegerScale),
         windowedIntegerScale = DisplayResolutionCalculator.sanitizeIntegerScale(windowedIntegerScale),
+        fullscreenNativeDpiPercent = DisplayResolutionCalculator.sanitizeNativeDpiPercent(fullscreenNativeDpiPercent),
+        windowedNativeDpiPercent = DisplayResolutionCalculator.sanitizeNativeDpiPercent(windowedNativeDpiPercent),
         preferredRefreshRate = when (preferredRefreshRate) {
             0, 60, 120 -> preferredRefreshRate
             else -> 120

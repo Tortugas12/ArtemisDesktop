@@ -54,6 +54,7 @@ interface DesktopOverlayCallbacks {
     fun onDismissResizePrompt()
     fun onDismissCommandIsland()
     fun onSetScalingProfile(strategy: DesktopScalingStrategy, integerScale: Int)
+    fun onSetNativeDpiPercent(dpiPercent: Int)
     fun onSetAspectRatio(aspectRatio: AspectRatioMode)
 }
 
@@ -71,6 +72,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     private var streamContainerRef: StreamContainer? = null
     private var returnPackage: String? = null
     private var statusBannerRunnable: Runnable? = null
+    private var pendingDpiRunnable: Runnable? = null
     private var attachTimestampMs = 0L
     private var lastRequestedResize: Pair<Int, Int>? = null
     private var sessionRegistered = false
@@ -79,51 +81,34 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     val hudState: StateFlow<SessionHudState> = _hudState.asStateFlow()
 
     fun attach(container: StreamContainer, connection: NvConnection?, translator: KeyboardTranslator?, http: NvHTTP?) {
-        httpConn = http; streamContainerRef = container
-        attachTimestampMs = SystemClock.elapsedRealtime()
-        lastRequestedResize = null
+        httpConn = http; streamContainerRef = container; attachTimestampMs = SystemClock.elapsedRealtime(); lastRequestedResize = null
         if (!sessionRegistered) { sessionRegistered = true; DesktopSessionRegistry.onSessionAttached() }
-        val prefs = prefsRepo.current
-        val isResizeReconnect = game.intent.getBooleanExtra(EXTRA_IS_RESIZE_RECONNECT, false)
+        val prefs = prefsRepo.current; val isResizeReconnect = game.intent.getBooleanExtra(EXTRA_IS_RESIZE_RECONNECT, false)
         game.intent.removeExtra(EXTRA_IS_RESIZE_RECONNECT)
         val initialInputMode = parseEnumExtra(EXTRA_DESKTOP_MODE, InputMode.DESKTOP_ABSOLUTE)
         val initialWindowMode = parseEnumExtra(EXTRA_WINDOW_MODE, prefs.windowMode)
-        val actuallyWindowed = game.isInMultiWindowMode
-        val actualInitialWindow = if (actuallyWindowed) WindowMode.WINDOWED else initialWindowMode
+        val actuallyWindowed = game.isInMultiWindowMode; val actualInitialWindow = if (actuallyWindowed) WindowMode.WINDOWED else initialWindowMode
         returnPackage = game.intent.getStringExtra(EXTRA_RETURN_PACKAGE)
         val cmds = (game.serverCmds ?: emptyList()).mapIndexed { idx, name -> ServerCommandEntry(idx.toString(), name) }
-
         _hudState.value = SessionHudState(
             hostName = game.intent.getStringExtra(Game.EXTRA_PC_NAME) ?: "Remote Host",
             appName = game.intent.getStringExtra(Game.EXTRA_APP_NAME) ?: "Stream",
             inputMode = initialInputMode, windowMode = actualInitialWindow, serverCommands = cmds,
-            activeScalingStrategy = prefs.activeScalingStrategy(actualInitialWindow),
-            activeIntegerScale = prefs.activeIntegerScale(actualInitialWindow),
-            aspectRatio = prefs.aspectRatio
+            activeScalingStrategy = prefs.activeScalingStrategy(actualInitialWindow), activeIntegerScale = prefs.activeIntegerScale(actualInitialWindow),
+            activeNativeDpiPercent = prefs.activeNativeDpiPercent(actualInitialWindow), aspectRatio = prefs.aspectRatio
         )
         if (prefs.showShortcutHintsOnStart && !isResizeReconnect) showStatusToast("Ctrl+Alt+Shift+M Mode • Ctrl+Alt+Shift+X Island", 3000L)
-
         hardwareMonitor.start()
         scope.launch { hardwareMonitor.state.collect { hw -> _hudState.value = _hudState.value.copy(activeInputSource = hw.activeSource, connectedGamepadCount = hw.gamepadCount) } }
         if (initialWindowMode != WindowMode.WINDOWED && actuallyWindowed && !isResizeReconnect) {
-            container.post {
-                windowController.applyWindowMode(initialWindowMode, fromUserInput = true) { entered, _ ->
-                    _hudState.value = _hudState.value.copy(windowMode = if (entered) initialWindowMode else WindowMode.WINDOWED)
-                }
-            }
-        } else {
-            windowController.applyWindowMode(actualInitialWindow)
-        }
-
+            container.post { windowController.applyWindowMode(initialWindowMode, fromUserInput = true) { entered, _ -> _hudState.value = _hudState.value.copy(windowMode = if (entered) initialWindowMode else WindowMode.WINDOWED) } }
+        } else windowController.applyWindowMode(actualInitialWindow)
         inputController = DesktopInputController(
             game = game, streamContainer = container, conn = connection, keyboardTranslator = translator,
-            hardwareMonitor = hardwareMonitor, windowController = windowController,
-            onShortcutAction = ::handleShortcut,
-            onGamepadActivity = { },
+            hardwareMonitor = hardwareMonitor, windowController = windowController, onShortcutAction = ::handleShortcut, onGamepadActivity = { },
             onCaptureStateChanged = { captured -> _hudState.value = _hudState.value.copy(isPointerCaptured = captured) },
             onPointerRecapturedByClick = { showStatusToast("Pointer Captured") }
         ).also { it.applyMode(initialInputMode, prefs) }
-
         container.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             if (SystemClock.elapsedRealtime() - attachTimestampMs < 1500L) return@addOnLayoutChangeListener
             windowController.onSurfaceSizeChanged(r - l, b - t, game.streamWidth, game.streamHeight, _hudState.value.windowMode, prefsRepo.current, _hudState.value.inputMode) { suggested ->
@@ -156,18 +141,20 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         val actual = if (isInMultiWindowMode) WindowMode.WINDOWED else WindowMode.BORDERLESS_FULLSCREEN
         val prefs = prefsRepo.current
         _hudState.value = _hudState.value.copy(
-            windowMode = actual,
-            activeScalingStrategy = prefs.activeScalingStrategy(actual),
-            activeIntegerScale = prefs.activeIntegerScale(actual)
+            windowMode = actual, activeScalingStrategy = prefs.activeScalingStrategy(actual),
+            activeIntegerScale = prefs.activeIntegerScale(actual), activeNativeDpiPercent = prefs.activeNativeDpiPercent(actual)
         )
         if (isInMultiWindowMode) windowController.applyWindowMode(WindowMode.WINDOWED, fromUserInput = false)
         if (_hudState.value.inputMode == InputMode.DESKTOP_ABSOLUTE && SystemClock.elapsedRealtime() - attachTimestampMs >= 1500L) {
-            applyLiveDisplayChange(prefs, _hudState.value.inputMode, actual, if (isInMultiWindowMode) "Windowed" else "Fullscreen")
+            if (!applyLiveDisplayChange(prefs, _hudState.value.inputMode, actual, if (isInMultiWindowMode) "Windowed" else "Fullscreen")) {
+                scheduleAutoDpiCommand(delayMs = 150L)
+            }
         }
     }
 
     fun onConnectionStarted() {
         inputController?.reapplyAfterConnect(prefsRepo.current)
+        scheduleAutoDpiCommand(delayMs = 350L)
     }
 
     fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -187,8 +174,8 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     }
 
     fun detach() {
-        statusBannerRunnable?.let { mainHandler.removeCallbacks(it) }
-        statusBannerRunnable = null
+        statusBannerRunnable?.let { mainHandler.removeCallbacks(it) }; statusBannerRunnable = null
+        pendingDpiRunnable?.let { mainHandler.removeCallbacks(it) }; pendingDpiRunnable = null
         if (sessionRegistered) { sessionRegistered = false; DesktopSessionRegistry.onSessionDetached() }
         hardwareMonitor.stop(); windowController.destroy(); scope.cancel(); overlayView = null; streamContainerRef = null
     }
@@ -218,18 +205,46 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     override fun onToggleInputMode() {
         val next = if (_hudState.value.inputMode == InputMode.DESKTOP_ABSOLUTE) InputMode.GAMING_CAPTURED else InputMode.DESKTOP_ABSOLUTE
         val prefs = prefsRepo.current; inputController?.applyMode(next, prefs); _hudState.value = _hudState.value.copy(inputMode = next)
-        applyLiveDisplayChange(prefs, next, _hudState.value.windowMode, if (next == InputMode.DESKTOP_ABSOLUTE) "Desktop Mode" else "Gaming Mode")
+        val reconnected = applyLiveDisplayChange(prefs, next, _hudState.value.windowMode, if (next == InputMode.DESKTOP_ABSOLUTE) "Desktop Mode" else "Gaming Mode")
+        if (!reconnected && next == InputMode.DESKTOP_ABSOLUTE) scheduleAutoDpiCommand(delayMs = 100L)
     }
     override fun onSetScalingProfile(strategy: DesktopScalingStrategy, integerScale: Int) {
         val curWin = _hudState.value.windowMode
         val updated = prefsRepo.update { it.withScalingForWindowMode(curWin, strategy, integerScale) }
-        val activeStrat = updated.activeScalingStrategy(curWin)
-        val activeScale = updated.activeIntegerScale(curWin)
-        _hudState.value = _hudState.value.copy(activeScalingStrategy = activeStrat, activeIntegerScale = activeScale)
+        val activeStrat = updated.activeScalingStrategy(curWin); val activeScale = updated.activeIntegerScale(curWin)
+        _hudState.value = _hudState.value.copy(activeScalingStrategy = activeStrat, activeIntegerScale = activeScale, activeNativeDpiPercent = updated.activeNativeDpiPercent(curWin))
         val badge = if (activeStrat == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) "Vibepollo DPI (1:1)" else "Integer ${activeScale}x"
         if (_hudState.value.inputMode == InputMode.GAMING_CAPTURED) { showStatusToast("Saved $badge for Desktop Mode"); return }
         setCommandIslandVisible(visible = false, openQuick = false)
-        applyLiveDisplayChange(updated, _hudState.value.inputMode, curWin, badge)
+        if (!applyLiveDisplayChange(updated, _hudState.value.inputMode, curWin, badge) && activeStrat == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) {
+            scheduleAutoDpiCommand(delayMs = 50L)
+        }
+    }
+    override fun onSetNativeDpiPercent(dpiPercent: Int) {
+        val curWin = _hudState.value.windowMode
+        val wasInteger = _hudState.value.activeScalingStrategy == DesktopScalingStrategy.INTEGER_SCALING
+        val updated = prefsRepo.update { it.withNativeDpiForWindowMode(curWin, dpiPercent) }
+        val safeDpi = updated.activeNativeDpiPercent(curWin)
+        _hudState.value = _hudState.value.copy(activeScalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, activeNativeDpiPercent = safeDpi)
+        val label = if (safeDpi == 0) "Vibepollo DPI (Host Default)" else "Vibepollo DPI ${safeDpi}%"
+        if (_hudState.value.inputMode == InputMode.GAMING_CAPTURED) { showStatusToast("Saved $label for Desktop Mode"); return }
+        setCommandIslandVisible(visible = false, openQuick = false)
+        if (wasInteger) { applyLiveDisplayChange(updated, _hudState.value.inputMode, curWin, label); return }
+        if (safeDpi == 0) { showStatusToast(label); return }
+        val cmdId = DisplayResolutionCalculator.findDpiServerCommandId(_hudState.value.serverCommands, safeDpi)
+        if (cmdId != null) { game.sendExecServerCmd(cmdId); showStatusToast("Windows DPI -> ${safeDpi}%") }
+        else showStatusToast("Add 'DPI ${safeDpi}%' Server Command in Vibepollo", 2600L)
+    }
+    private fun scheduleAutoDpiCommand(delayMs: Long) {
+        pendingDpiRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            pendingDpiRunnable = null
+            val hud = _hudState.value
+            if (hud.inputMode != InputMode.DESKTOP_ABSOLUTE || hud.activeScalingStrategy != DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) return@Runnable
+            if (hud.activeNativeDpiPercent <= 0) return@Runnable
+            DisplayResolutionCalculator.findDpiServerCommandId(hud.serverCommands, hud.activeNativeDpiPercent)?.let { game.sendExecServerCmd(it) }
+        }
+        pendingDpiRunnable = r; mainHandler.postDelayed(r, delayMs)
     }
     override fun onSetAspectRatio(aspectRatio: AspectRatioMode) {
         val updated = prefsRepo.update { it.copy(aspectRatio = aspectRatio) }
@@ -237,34 +252,26 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         setCommandIslandVisible(visible = false, openQuick = false)
         applyLiveDisplayChange(updated, _hudState.value.inputMode, _hudState.value.windowMode, "Aspect ${updated.aspectRatio.shortLabel}")
     }
-    private fun applyLiveDisplayChange(prefs: DesktopPreferences, mode: InputMode, targetWindowMode: WindowMode, label: String) {
+    private fun applyLiveDisplayChange(prefs: DesktopPreferences, mode: InputMode, targetWindowMode: WindowMode, label: String): Boolean {
         val probe = DesktopWindowController.detectBestDisplayMode(game)
         val winW = if (targetWindowMode == WindowMode.WINDOWED) streamContainerRef?.width?.takeIf { it > 0 } else null
         val winH = if (targetWindowMode == WindowMode.WINDOWED) streamContainerRef?.height?.takeIf { it > 0 } else null
         val effectivePreset = if (targetWindowMode == WindowMode.WINDOWED && prefs.displayPreset == DisplayPreset.AUTO_MATCH_DISPLAY) DisplayPreset.MATCH_WINDOW_SIZE else prefs.displayPreset
         val target = DisplayResolutionCalculator.compute(effectivePreset, prefs.aspectRatio, prefs.activeScalingStrategy(targetWindowMode), prefs.activeIntegerScale(targetWindowMode), mode, probe.width, probe.height, winW, winH)
-        if (target.width == game.streamWidth && target.height == game.streamHeight) showStatusToast("$label (${target.label})")
-        else triggerResizeReconnect(target.width, target.height)
+        if (target.width == game.streamWidth && target.height == game.streamHeight) { showStatusToast("$label (${target.label})"); return false }
+        triggerResizeReconnect(target.width, target.height); return true
     }
     override fun onToggleWindowMode() {
         val currentlyWindowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) game.isInMultiWindowMode else _hudState.value.windowMode == WindowMode.WINDOWED
         val next = if (currentlyWindowed) WindowMode.BORDERLESS_FULLSCREEN else WindowMode.WINDOWED
         windowController.applyWindowMode(next, fromUserInput = true) { entered, msg ->
-            _hudState.value = _hudState.value.copy(windowMode = if (entered) WindowMode.BORDERLESS_FULLSCREEN else WindowMode.WINDOWED)
-            msg?.let { showStatusToast(it) }
+            _hudState.value = _hudState.value.copy(windowMode = if (entered) WindowMode.BORDERLESS_FULLSCREEN else WindowMode.WINDOWED); msg?.let { showStatusToast(it) }
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            _hudState.value = _hudState.value.copy(windowMode = next)
-            showStatusToast(if (next == WindowMode.WINDOWED) "Windowed Mode" else "Fullscreen Mode")
+            _hudState.value = _hudState.value.copy(windowMode = next); showStatusToast(if (next == WindowMode.WINDOWED) "Windowed Mode" else "Fullscreen Mode")
         }
     }
-
-    override fun onToggleInputGrab() {
-        val c = inputController ?: return
-        val released = c.toggleUserPointerRelease(prefsRepo.current)
-        showStatusToast(if (released) "Pointer Released" else "Pointer Captured")
-    }
-
+    override fun onToggleInputGrab() { val c = inputController ?: return; showStatusToast(if (c.toggleUserPointerRelease(prefsRepo.current)) "Pointer Released" else "Pointer Captured") }
     override fun onToggleStatsHud() { _hudState.value = _hudState.value.copy(statsHudVisible = !_hudState.value.statsHudVisible) }
     override fun onToggleQuickMenu(open: Boolean) = setCommandIslandVisible(open || _hudState.value.commandIslandVisible, openQuick = open)
     override fun onSendCtrlAltDel() = game.sendKeys(shortArrayOf(0xA2.toShort(), 0xA4.toShort(), 0x2E.toShort()))
@@ -272,35 +279,21 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     override fun onSyncClipboardFromHost() = clipboardBridge.pullFromHost(httpConn) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = it) }
     override fun onSyncClipboardToHost() = clipboardBridge.pushToHost(httpConn) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = it) }
     override fun onExecServerCommand(cmdId: Int) = game.sendExecServerCmd(cmdId)
-
     override fun onDisconnect(quitHostApp: Boolean) {
         game.disconnectForDesktop(quitHostApp)
-        val caller = returnPackage
-        if (!caller.isNullOrBlank() && prefsRepo.current.returnToCallerOnExit) game.packageManager.getLaunchIntentForPackage(caller)?.let { game.startActivity(it) }
+        returnPackage?.takeIf { it.isNotBlank() && prefsRepo.current.returnToCallerOnExit }?.let { game.packageManager.getLaunchIntentForPackage(it)?.let { i -> game.startActivity(i) } }
     }
-
     override fun onAcceptResizeToWindow(width: Int, height: Int) = triggerResizeReconnect(width, height)
-
     private fun triggerResizeReconnect(width: Int, height: Int) {
         val (savedW, savedH) = DesktopPrefsRepository.saveWindowResolutionForNextLaunch(game, width, height, commitSync = true)
-        lastRequestedResize = savedW to savedH
-        _hudState.value = _hudState.value.copy(resizePromptSize = null)
-        game.intent.putExtra(EXTRA_WINDOW_MODE, _hudState.value.windowMode.name)
-        game.intent.putExtra(EXTRA_DESKTOP_MODE, _hudState.value.inputMode.name)
-        game.intent.putExtra(EXTRA_IS_RESIZE_RECONNECT, true)
-        showStatusToast("Adjusting display to ${savedW}x${savedH}…", 1200L)
-        game.reconnectForDesktopResize()
+        lastRequestedResize = savedW to savedH; _hudState.value = _hudState.value.copy(resizePromptSize = null)
+        game.intent.putExtra(EXTRA_WINDOW_MODE, _hudState.value.windowMode.name); game.intent.putExtra(EXTRA_DESKTOP_MODE, _hudState.value.inputMode.name)
+        game.intent.putExtra(EXTRA_IS_RESIZE_RECONNECT, true); showStatusToast("Adjusting display to ${savedW}x${savedH}…", 1200L); game.reconnectForDesktopResize()
     }
-
     override fun onDismissResizePrompt() { _hudState.value = _hudState.value.copy(resizePromptSize = null) }
-
     override fun onDismissCommandIsland() = setCommandIslandVisible(visible = false, openQuick = false)
-
-    private inline fun <reified T : Enum<T>> parseEnumExtra(key: String, fallback: T): T {
-        val raw = game.intent.getStringExtra(key) ?: return fallback
-        return enumValues<T>().firstOrNull { it.name == raw } ?: fallback
-    }
-
+    private inline fun <reified T : Enum<T>> parseEnumExtra(key: String, fallback: T): T =
+        game.intent.getStringExtra(key)?.let { raw -> enumValues<T>().firstOrNull { it.name == raw } } ?: fallback
     companion object {
         const val EXTRA_DESKTOP_MODE = "dev.tortugas.artemis.desktop.EXTRA_DESKTOP_MODE"
         const val EXTRA_WINDOW_MODE = "dev.tortugas.artemis.desktop.EXTRA_WINDOW_MODE"

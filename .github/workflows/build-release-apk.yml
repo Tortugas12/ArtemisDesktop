@@ -35,8 +35,16 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Cache Robolectric SDK Jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk-13-9030017-i7
+
       - name: Run Unit Tests & Lint
-        run: ./gradlew :app:testNonRoot_gameDebugUnitTest :app:lintNonRoot_gameDebug --no-daemon
+        run: >
+          ./gradlew :app:testNonRoot_gameDebugUnitTest :app:lintNonRoot_gameDebug --no-daemon
+          -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleNonRoot_gameDebug --no-daemon

@@ -160,8 +160,10 @@ class DesktopMainActivity : ComponentActivity() {
                     aspectRatio = def.aspectRatio,
                     fullscreenScalingStrategy = def.fullscreenScalingStrategy,
                     fullscreenIntegerScale = def.fullscreenIntegerScale,
+                    fullscreenNativeDpiPercent = def.fullscreenNativeDpiPercent,
                     windowedScalingStrategy = def.windowedScalingStrategy,
                     windowedIntegerScale = def.windowedIntegerScale,
+                    windowedNativeDpiPercent = def.windowedNativeDpiPercent,
                     autoResizeOnWindowChange = def.autoResizeOnWindowChange
                 )
                 SettingsTab.INPUT -> cur.copy(

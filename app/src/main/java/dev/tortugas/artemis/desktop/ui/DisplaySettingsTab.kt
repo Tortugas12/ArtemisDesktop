@@ -79,16 +79,20 @@ fun DisplaySettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences)
             title = "Fullscreen Desktop Scaling",
             strategy = prefs.fullscreenScalingStrategy,
             integerScale = prefs.fullscreenIntegerScale,
+            nativeDpiPercent = prefs.fullscreenNativeDpiPercent,
             onStrategyChange = { onUpdate(prefs.copy(fullscreenScalingStrategy = it)) },
-            onIntegerScaleChange = { onUpdate(prefs.copy(fullscreenIntegerScale = it)) }
+            onIntegerScaleChange = { onUpdate(prefs.copy(fullscreenIntegerScale = it)) },
+            onNativeDpiChange = { onUpdate(prefs.copy(fullscreenNativeDpiPercent = it)) }
         )
 
         ScalingProfileBlock(
             title = "Windowed Desktop Scaling",
             strategy = prefs.windowedScalingStrategy,
             integerScale = prefs.windowedIntegerScale,
+            nativeDpiPercent = prefs.windowedNativeDpiPercent,
             onStrategyChange = { onUpdate(prefs.copy(windowedScalingStrategy = it)) },
-            onIntegerScaleChange = { onUpdate(prefs.copy(windowedIntegerScale = it)) }
+            onIntegerScaleChange = { onUpdate(prefs.copy(windowedIntegerScale = it)) },
+            onNativeDpiChange = { onUpdate(prefs.copy(windowedNativeDpiPercent = it)) }
         )
 
         SettingChipGroup("Refresh Rate", listOf(0, 60, 120), prefs.preferredRefreshRate, { if (it == 0) "Auto" else "${it} Hz" }) {
@@ -104,9 +108,15 @@ fun DisplaySettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences)
                 .padding(12.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val fsDpiNote = if (prefs.fullscreenScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) {
+                    if (prefs.fullscreenNativeDpiPercent > 0) "1:1 • ${prefs.fullscreenNativeDpiPercent}% DPI" else "1:1 • Host DPI"
+                } else fullscreenOut.scaleBadge
+                val winDpiNote = if (prefs.windowedScalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) {
+                    if (prefs.windowedNativeDpiPercent > 0) "1:1 • ${prefs.windowedNativeDpiPercent}% DPI" else "1:1 • Host DPI"
+                } else windowedOut.scaleBadge
                 Text("Effective Virtual Display Output", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
-                Text("Fullscreen Desktop: ${fullscreenOut.label} (${fullscreenOut.scaleBadge} • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentDesktop)
-                Text("Windowed Desktop: ${windowedOut.label} (${windowedOut.scaleBadge} • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentDesktop)
+                Text("Fullscreen Desktop: ${fullscreenOut.label} ($fsDpiNote • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentDesktop)
+                Text("Windowed Desktop: ${windowedOut.label} ($winDpiNote • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentDesktop)
                 Text("Gaming Mode: ${gamingOut.label} (1:1 preset • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentGaming)
             }
         }
@@ -118,8 +128,10 @@ private fun ScalingProfileBlock(
     title: String,
     strategy: DesktopScalingStrategy,
     integerScale: Int,
+    nativeDpiPercent: Int,
     onStrategyChange: (DesktopScalingStrategy) -> Unit,
-    onIntegerScaleChange: (Int) -> Unit
+    onIntegerScaleChange: (Int) -> Unit,
+    onNativeDpiChange: (Int) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingChipGroup(title, DesktopScalingStrategy.entries, strategy, { it.label }, onStrategyChange)
@@ -130,6 +142,14 @@ private fun ScalingProfileBlock(
                 selected = integerScale,
                 titleFor = { "${it}x (${it * 100}%)" },
                 onSelect = onIntegerScaleChange
+            )
+        } else {
+            SettingChipGroup(
+                label = "$title (Vibepollo SetDpi Command)",
+                options = DisplayResolutionCalculator.SUPPORTED_NATIVE_DPI_PERCENTS,
+                selected = nativeDpiPercent,
+                titleFor = { if (it == 0) "Host Default" else "${it}%" },
+                onSelect = onNativeDpiChange
             )
         }
     }
