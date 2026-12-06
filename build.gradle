@@ -47,3 +47,37 @@ subprojects { subProj ->
         }
     }
 }
+
+def checkFast = tasks.register('checkFast') {
+    group = 'verification'
+    description = 'Fast gate: ktlint, detekt, and Debug compilation across all modules.'
+}
+
+def checkTask = tasks.register('checkTask') {
+    group = 'verification'
+    description = 'Per-task gate: checkFast + Debug unit tests across all modules.'
+    dependsOn(checkFast)
+}
+
+def checkFull = tasks.register('checkFull') {
+    group = 'verification'
+    description = 'Pre-ship gate: checkTask + Android lintDebug across all modules.'
+    dependsOn(checkTask)
+}
+
+gradle.projectsEvaluated {
+    subprojects.each { sub ->
+        ['ktlintCheck', 'detekt', 'compileDebugKotlin', 'compileDebugJavaWithJavac', 'compileKotlin'].each { name ->
+            def t = sub.tasks.findByName(name)
+            if (t != null) checkFast.configure { dependsOn(t) }
+        }
+        ['testDebugUnitTest', 'test'].each { name ->
+            def t = sub.tasks.findByName(name)
+            if (t != null) checkTask.configure { dependsOn(t) }
+        }
+        ['lintDebug'].each { name ->
+            def t = sub.tasks.findByName(name)
+            if (t != null) checkFull.configure { dependsOn(t) }
+        }
+    }
+}
