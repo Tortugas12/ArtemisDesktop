@@ -157,7 +157,13 @@ class DesktopMainActivity : ComponentActivity() {
                 SettingsTab.DISPLAY -> cur.copy(
                     windowMode = def.windowMode, useVirtualDisplay = def.useVirtualDisplay,
                     displayPreset = def.displayPreset, preferredRefreshRate = def.preferredRefreshRate,
-                    videoScaleMode = def.videoScaleMode,
+                    aspectRatio = def.aspectRatio,
+                    fullscreenScalingStrategy = def.fullscreenScalingStrategy,
+                    fullscreenIntegerScale = def.fullscreenIntegerScale,
+                    fullscreenNativeDpiPercent = def.fullscreenNativeDpiPercent,
+                    windowedScalingStrategy = def.windowedScalingStrategy,
+                    windowedIntegerScale = def.windowedIntegerScale,
+                    windowedNativeDpiPercent = def.windowedNativeDpiPercent,
                     autoResizeOnWindowChange = def.autoResizeOnWindowChange
                 )
                 SettingsTab.INPUT -> cur.copy(

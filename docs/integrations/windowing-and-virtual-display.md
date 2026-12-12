@@ -1,52 +1,49 @@
-# 4. Windowing, Auto-Resize & Virtual Display
+# 4. Windowing, Desktop Scaling, Aspect Ratio & Virtual Display
 
-This guide explains how Artemis Desktop's separate stream windows, native Android Desktop Windowing fullscreen toggle, automatic Virtual Display resize reconnects, per-app defaults, and Snapdragon X Elite video settings work—plus how to test and troubleshoot them.
+This guide explains how Artemis Desktop's separate stream windows, **per-window-mode Desktop Scaling** (**Integer Scaling `1x`/`2x`/`3x`** vs. **Vibepollo Native DPI `1:1`**), **Aspect Ratio** presets (`Fit to Window`, `16:9`, `16:10`, `4:3`, `21:9`, `32:9`), automatic Virtual Display resize reconnects, and Snapdragon X Elite video settings work—plus how to test and troubleshoot them.
 
 ---
 
-## 1. How Separate Stream Windows Work
+## 1. Crisp Desktop Scaling: Integer Scaling vs. Vibepollo Native DPI
 
-* The main library (`DesktopMainActivity`) and the active stream (`Game`) run in **separate OS tasks** (`android:taskAffinity="${applicationId}.stream"`, `FLAG_ACTIVITY_NEW_TASK`).
-* **Closing the stream window (`X`)** ends only the stream task (`quitOnStop = false`), leaving both the main Artemis Desktop library and your remote host app running.
-* **Resizing or toggling fullscreen** never loops back into fullscreen because `DesktopSessionHost` syncs live `isInMultiWindowMode` state and commits even-aligned window pixel dimensions synchronously before reconnecting.
+Fractional client-side resolution scaling (`125%`, `150%`, `175%`) stretches 1 streamed pixel across non-integer physical pixels, softening thin text. Artemis Desktop avoids fractional blur by giving you **two crisp scaling modes—configured independently for Fullscreen and Windowed mode**:
+
+* **Vibepollo Native DPI (`1:1`):** Streams at exact `1:1` native/preset pixels so **Vibepollo's EDID Virtual Display Scale** (or host Windows DPI / `SetDpi` Server Commands) renders razor-sharp vector text at `125%`, `150%`, `175%`, or `200%`. Ideal for **Fullscreen** work on high-DPI panels like the HP Googlebook 14 (`2880×1800`).
+* **Integer Scaling (`1x`, `2x`, `3x`):** Divides your display or window resolution by an exact integer (`1x` = `100%`, `2x` = `200%`, `3x` = `300%`) so every streamed pixel maps cleanly onto `1×1`, `2×2`, or `3×3` physical pixels with zero fractional shimmer. If a window is shrunk too small for `2x` or `3x` to stay above `640×360`, Artemis Desktop steps the ratio down (`3x → 2x → 1x`) automatically instead of falling back to a blurry fractional ratio. Ideal for **Windowed Mode**!
+* **Gaming Mode Always Stays `1:1`:** Switching to Gaming Mode automatically ignores Desktop scaling and streams at full preset resolution.
+
+### Aspect Ratio Presets
+Choose **Fit to Window** (zero black bars; matches your display or window shape) or lock to **16:9**, **16:10**, **4:3**, **21:9**, or **32:9**:
+* With **Auto Match Display** or **Match Window Size**, locked aspect ratios are inscribed inside your display/window bounds with clean letterboxing/pillarboxing and zero stretching.
+* With fixed presets (**1080p**, **1440p**, **4K**), the preset sets the vertical height tier like a real monitor:
+  * **1080p:** `16:9` (`1920×1080`), `16:10` (`1728×1080`), `4:3` (`1440×1080`), `21:9` (`2560×1080`), `32:9` (`3840×1080`)
+  * **1440p:** `16:9` (`2560×1440`), `16:10` (`2304×1440`), `4:3` (`1920×1440`), `21:9` (`3440×1440`), `32:9` (`5120×1440`)
+  * **4K:** `16:9` (`3840×2160`), `16:10` (`3456×2160`), `4:3` (`2880×2160`), `21:9` (`5120×2160`), `32:9` (`7680×2160`)
 
 ---
 
 ## 2. Step-by-Step Setup
 
-### Step A: Configure Display & Window Defaults
+### Step A: Configure Fullscreen & Windowed Scaling Profiles
 1. Open **Artemis Desktop → Settings → Display**.
-2. Set your preferred defaults:
-   * **Window Mode:** `Borderless` (default fullscreen), `Fullscreen`, or `Windowed`.
-   * **Use Vibepollo / Apollo Virtual Display:** **On** (recommended—lets Windows match your exact Googlebook window/panel dimensions and 120 Hz refresh rate).
-   * **Auto-adjust resolution on window resize:** **On** (recommended—waits `550ms` after you finish dragging a window edge, then performs a ~1-second reconnect so Windows matches the new window pixels 1:1). Turn **Off** if you prefer a manual on-screen resize prompt instead.
-   * **Resolution / DPI Preset:** `Auto Match Display` (recommended) or `Match Window Size`.
-   * **Refresh Rate:** `120 Hz` (or `Auto`).
-   * **Video Scale Mode:** `Fit (Preserve Aspect Ratio)` (recommended) or `Fill Window`.
+2. Choose **Resolution Preset** (`Auto Match Display` or `Match Window Size` recommended) and **Aspect Ratio** (`Fit to Window`, `16:9`, `16:10`, `4:3`, `21:9`, or `32:9`).
+3. Configure **Fullscreen Desktop Scaling**:
+   * Pick **Vibepollo Native DPI (1:1)** for razor-sharp native Windows scaling, **or** **Integer Scaling** (`1x`, `2x`, `3x` — e.g., `2x` on `2880×1800` outputs exact `1440×900`).
+4. Configure **Windowed Desktop Scaling** independently (for example, **Integer Scaling → `2x`** for smaller desktop windows).
+5. Check the **Effective Virtual Display Output** card at the bottom of the tab to confirm exact Fullscreen Desktop, Windowed Desktop, and Gaming Mode resolutions.
 
-### Step B: Configure Snapdragon X Elite Video Tuning
-1. Open **Settings → Video**.
-2. Recommended HP Googlebook 14 defaults:
-   * **Video Codec:** `Auto (AV1 -> HEVC -> H.264)` (or force `AV1` / `HEVC` if your host GPU supports hardware encoding).
-   * **Qualcomm Ultra-Low Latency (ULL) Decoder:** **On** (minimizes MediaCodec frame queue latency).
-   * **HDR 10-bit Output:** **On** (if your host and display support HDR).
-   * **Target Bitrate:** `100–150 Mbps` on Wi-Fi 6E/7 (`30–60 Mbps` over remote/Tailscale links).
-
-### Step C: Save Per-App Launch Defaults
-1. Click any app card in the Library to open the right-side **Launch Inspector**.
-2. Select **Input Mode** (`Desktop` or `Gaming`), **Window** (`New Window` or `Fullscreen`), and **Virtual Display** (`On` or `Off`).
-3. Check **Save as default for this app** and click **Launch**.
+### Step B: Switch Scaling or Aspect Ratio Mid-Session
+1. Press **`Ctrl + Alt + Shift + X`** (or gamepad `Start + Select`) to open the **Command Island**.
+2. In the expanded Quick Commands popover, use the **FS Scale** / **Win Scale** row (`Vibepollo DPI`, `1x`, `2x`, `3x`) and **Aspect** row (`Fit`, `16:9`, `16:10`, `4:3`, `21:9`, `32:9`).
+3. Changes save to the active window mode (Fullscreen or Windowed) and reconnect cleanly in ~1 second.
 
 ---
 
 ## 3. Testing & Verification
 
-1. **Test First-Press Fullscreen Toggle:** Launch a stream in Windowed mode → press **`Ctrl + Alt + Shift + F`**.
-   * **Expected:** Enters fullscreen immediately on the first press (no double-tap needed). Press `Ctrl+Alt+Shift+F` again → exits cleanly back to Windowed mode.
-2. **Test Auto-Resize Virtual Display:** In Windowed mode with *Auto-adjust resolution on window resize* enabled, drag a window corner to resize the window by more than 32 pixels and release.
-   * **Expected:** After ~`550ms`, a brief bottom banner says *"Adjusting display to `<W>x<H>`…"* and the stream reconnects ~1 second later at the exact even-aligned window resolution (`>= 640x360`).
-3. **Test Live Performance Stats HUD:** Press **`Ctrl + Alt + Shift + S`**.
-   * **Expected:** Compact HUD displays live FPS, decode latency (`ms`), codec (`AV1`/`HEVC`), and stream resolution.
+1. **Fullscreen vs. Windowed Profile Auto-Switch:** Set **Fullscreen Desktop Scaling** to `Vibepollo Native DPI (1:1)` and **Windowed Desktop Scaling** to `Integer Scaling (2x)`. Launch in Fullscreen (`2880×1800`), then press `Ctrl+Alt+Shift+F` to exit to Windowed → **Expected:** Stream automatically applies the Windowed `2x` integer scale (and returns to `1:1` when toggling back to Fullscreen).
+2. **Gaming Mode Unscaled:** Press `Ctrl+Alt+Shift+M` to switch to Gaming Mode → **Expected:** Stats HUD (`Ctrl+Alt+Shift+S`) shows `1:1` preset resolution regardless of Desktop scaling.
+3. **Small-Window Auto Step-Down:** In Windowed mode at `2x`, drag the window below `1280×720` (e.g., `1000×700`) → **Expected:** Steps cleanly down to `1x` (`1000×700`) with zero fractional blur or resize loops.
 
 ---
 
@@ -54,7 +51,6 @@ This guide explains how Artemis Desktop's separate stream windows, native Androi
 
 | Symptom | Likely Cause | Fix |
 | :--- | :--- | :--- |
-| Exiting fullscreen leaves tiny black bars or blurry text | *Auto-adjust resolution on window resize* is Off, or Virtual Display is disabled on the host | Enable **Auto-adjust resolution on window resize** in *Settings → Display* and confirm **Virtual Display** is enabled for your client in Vibepollo. |
-| Stream reconnects repeatedly while dragging a window | Window layout changing >32px rapidly | Drag to your target size and release; the `550ms` debounce and `1500ms` post-connect cooldown prevent resize loops. If you resize frequently, turn **Auto-adjust** Off to use the manual resize prompt. |
-| High decode latency or stutter | Host GPU encoding AV1 in software, or bitrate exceeds Wi-Fi bandwidth | Press `Ctrl+Alt+Shift+S` to inspect decode latency; switch codec from `AV1` to `HEVC (H.265)` or lower bitrate in *Settings → Video*. |
-| Stream window closes the whole app | Running an outdated build prior to `rev_02` | Verify you installed the latest `rev_05` APK from GitHub Actions. |
+| `2x` integer scale shows `1x` in a small window | Half of the window width/height would fall below `640×360` | By design—Artemis Desktop steps down (`3x → 2x → 1x`) to avoid blurry fractional ratios. Enlarge the window past `1280×720` or use **Vibepollo Native DPI**. |
+| Text looks tiny in `Vibepollo Native DPI (1:1)` mode | Host virtual display DPI is still at `100%` | Set your preferred Virtual Display scale in the **Vibepollo Web UI** (per-client settings) or trigger a `SetDpi` Server Command from the Command Island. |
+| Black bars appear around the stream | A locked Aspect Ratio (`16:9`, `21:9`, `4:3`, etc.) is active | Switch **Aspect Ratio** back to **Fit to Window** in *Settings → Display* or the Command Island (`Ctrl+Alt+Shift+X`). |

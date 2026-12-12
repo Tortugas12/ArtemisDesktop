@@ -20,9 +20,23 @@ enum class CursorBehavior(val label: String) {
 }
 
 @Serializable
-enum class VideoScaleMode(val label: String) {
-    FIT("Fit (Preserve Aspect Ratio)"),
-    FILL("Fill Window")
+enum class AspectRatioMode(
+    val label: String,
+    val shortLabel: String,
+    val ratio: Double?
+) {
+    FIT_TO_WINDOW("Fit to Window", "Fit", null),
+    RATIO_16_9("16:9", "16:9", 16.0 / 9.0),
+    RATIO_16_10("16:10", "16:10", 16.0 / 10.0),
+    RATIO_4_3("4:3", "4:3", 4.0 / 3.0),
+    RATIO_21_9("21:9", "21:9", 21.0 / 9.0),
+    RATIO_32_9("32:9", "32:9", 32.0 / 9.0)
+}
+
+@Serializable
+enum class DesktopScalingStrategy(val label: String, val shortLabel: String) {
+    VIBEPOLLO_NATIVE_DPI("Vibepollo Native DPI (1:1)", "Vibepollo DPI"),
+    INTEGER_SCALING("Integer Scaling (1x / 2x / 3x)", "Integer")
 }
 
 @Serializable
@@ -45,7 +59,13 @@ data class DesktopPreferences(
     val useVirtualDisplay: Boolean = true,
     val displayPreset: DisplayPreset = DisplayPreset.AUTO_MATCH_DISPLAY,
     val preferredRefreshRate: Int = 120,
-    val videoScaleMode: VideoScaleMode = VideoScaleMode.FIT,
+    val aspectRatio: AspectRatioMode = AspectRatioMode.FIT_TO_WINDOW,
+    val fullscreenScalingStrategy: DesktopScalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
+    val fullscreenIntegerScale: Int = 1,
+    val fullscreenNativeDpiPercent: Int = 0,
+    val windowedScalingStrategy: DesktopScalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+    val windowedIntegerScale: Int = 1,
+    val windowedNativeDpiPercent: Int = 0,
     val defaultDesktopAppMode: InputMode = InputMode.DESKTOP_ABSOLUTE,
     val defaultGameMode: InputMode = InputMode.GAMING_CAPTURED,
     val trackpadSensitivity: Float = 1.0f,
@@ -127,9 +147,44 @@ data class DesktopPreferences(
         )
     }
 
+    fun activeScalingStrategy(targetWindowMode: WindowMode): DesktopScalingStrategy =
+        if (targetWindowMode == WindowMode.WINDOWED) windowedScalingStrategy else fullscreenScalingStrategy
+
+    fun activeIntegerScale(targetWindowMode: WindowMode): Int =
+        if (targetWindowMode == WindowMode.WINDOWED) windowedIntegerScale else fullscreenIntegerScale
+
+    fun withScalingForWindowMode(
+        targetWindowMode: WindowMode,
+        strategy: DesktopScalingStrategy,
+        integerScale: Int
+    ): DesktopPreferences {
+        val safeScale = DisplayResolutionCalculator.sanitizeIntegerScale(integerScale)
+        return if (targetWindowMode == WindowMode.WINDOWED) {
+            copy(windowedScalingStrategy = strategy, windowedIntegerScale = safeScale)
+        } else {
+            copy(fullscreenScalingStrategy = strategy, fullscreenIntegerScale = safeScale)
+        }
+    }
+
+    fun activeNativeDpiPercent(targetWindowMode: WindowMode): Int =
+        if (targetWindowMode == WindowMode.WINDOWED) windowedNativeDpiPercent else fullscreenNativeDpiPercent
+
+    fun withNativeDpiForWindowMode(targetWindowMode: WindowMode, dpiPercent: Int): DesktopPreferences {
+        val safeDpi = DisplayResolutionCalculator.sanitizeNativeDpiPercent(dpiPercent)
+        return if (targetWindowMode == WindowMode.WINDOWED) {
+            copy(windowedScalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, windowedNativeDpiPercent = safeDpi)
+        } else {
+            copy(fullscreenScalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, fullscreenNativeDpiPercent = safeDpi)
+        }
+    }
+
     fun sanitized(): DesktopPreferences = copy(
         trackpadSensitivity = trackpadSensitivity.coerceIn(0.15f, 3.0f),
         bitrateMbps = bitrateMbps.coerceIn(10, 300),
+        fullscreenIntegerScale = DisplayResolutionCalculator.sanitizeIntegerScale(fullscreenIntegerScale),
+        windowedIntegerScale = DisplayResolutionCalculator.sanitizeIntegerScale(windowedIntegerScale),
+        fullscreenNativeDpiPercent = DisplayResolutionCalculator.sanitizeNativeDpiPercent(fullscreenNativeDpiPercent),
+        windowedNativeDpiPercent = DisplayResolutionCalculator.sanitizeNativeDpiPercent(windowedNativeDpiPercent),
         preferredRefreshRate = when (preferredRefreshRate) {
             0, 60, 120 -> preferredRefreshRate
             else -> 120

@@ -3,6 +3,7 @@ package dev.tortugas.artemis.desktop
 import dev.tortugas.artemis.desktop.domain.ActiveInputSource
 import dev.tortugas.artemis.desktop.domain.AppEntry
 import dev.tortugas.artemis.desktop.domain.AppModeOverride
+import dev.tortugas.artemis.desktop.domain.AspectRatioMode
 import dev.tortugas.artemis.desktop.domain.DesktopError
 import dev.tortugas.artemis.desktop.domain.DesktopKeyCodes
 import dev.tortugas.artemis.desktop.domain.DesktopLaunchContract
@@ -10,8 +11,11 @@ import dev.tortugas.artemis.desktop.domain.DesktopLaunchRequest
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopPreferencesCodec
 import dev.tortugas.artemis.desktop.domain.DesktopResult
+import dev.tortugas.artemis.desktop.domain.DesktopScalingStrategy
 import dev.tortugas.artemis.desktop.domain.DesktopScrollTracker
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
+import dev.tortugas.artemis.desktop.domain.DisplayPreset
+import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
 import dev.tortugas.artemis.desktop.domain.HighResScrollAccumulator
 import dev.tortugas.artemis.desktop.domain.HighResScrollDelta
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
@@ -22,6 +26,7 @@ import dev.tortugas.artemis.desktop.domain.MetaKeyDisposition
 import dev.tortugas.artemis.desktop.domain.MetaKeyPolicy
 import dev.tortugas.artemis.desktop.domain.ModifierState
 import dev.tortugas.artemis.desktop.domain.PointerScaler
+import dev.tortugas.artemis.desktop.domain.ServerCommandEntry
 import dev.tortugas.artemis.desktop.domain.ShortcutChordDetector
 import dev.tortugas.artemis.desktop.domain.TouchpadAction
 import dev.tortugas.artemis.desktop.domain.TouchpadCaptureTracker
@@ -605,5 +610,222 @@ class DesktopDomainTests {
         assertEquals(WindowMode.BORDERLESS_FULLSCREEN, prefs.windowMode)
         assertEquals(150, prefs.bitrateMbps)
         assertTrue(prefs.clickToRecapturePointer)
+    }
+
+    @Test
+    fun `displayResolutionCalculator applies exact integer scaling, Vibepollo Native DPI, and Gaming Mode bypass`() {
+        val expectedInteger = mapOf(
+            1 to (2880 to 1800),
+            2 to (1440 to 900),
+            3 to (960 to 600)
+        )
+        expectedInteger.forEach { (factor, expected) ->
+            val out = DisplayResolutionCalculator.compute(
+                preset = DisplayPreset.AUTO_MATCH_DISPLAY,
+                aspectRatio = AspectRatioMode.FIT_TO_WINDOW,
+                scalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+                integerScale = factor,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                panelWidth = 2880,
+                panelHeight = 1800
+            )
+            assertEquals(expected.first to expected.second, out.width to out.height)
+            assertEquals(DesktopScalingStrategy.INTEGER_SCALING, out.appliedStrategy)
+            assertEquals(factor, out.appliedIntegerScale)
+        }
+
+        // Vibepollo Native DPI always streams 1:1 native/preset pixels regardless of integerScale
+        val vibepolloDpi = DisplayResolutionCalculator.compute(
+            preset = DisplayPreset.AUTO_MATCH_DISPLAY,
+            aspectRatio = AspectRatioMode.FIT_TO_WINDOW,
+            scalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
+            integerScale = 3,
+            inputMode = InputMode.DESKTOP_ABSOLUTE,
+            panelWidth = 2880,
+            panelHeight = 1800
+        )
+        assertEquals(2880 to 1800, vibepolloDpi.width to vibepolloDpi.height)
+        assertEquals(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, vibepolloDpi.appliedStrategy)
+        assertEquals(1, vibepolloDpi.appliedIntegerScale)
+        assertEquals("1:1 DPI", vibepolloDpi.scaleBadge)
+
+        val gamingAuto = DisplayResolutionCalculator.compute(
+            preset = DisplayPreset.AUTO_MATCH_DISPLAY,
+            aspectRatio = AspectRatioMode.FIT_TO_WINDOW,
+            scalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+            integerScale = 3,
+            inputMode = InputMode.GAMING_CAPTURED,
+            panelWidth = 2880,
+            panelHeight = 1800
+        )
+        assertEquals(2880 to 1800, gamingAuto.width to gamingAuto.height)
+        assertEquals(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, gamingAuto.appliedStrategy)
+        assertEquals(1, gamingAuto.appliedIntegerScale)
+
+        val gamingUltrawide = DisplayResolutionCalculator.compute(
+            preset = DisplayPreset.QHD_1440P,
+            aspectRatio = AspectRatioMode.RATIO_21_9,
+            scalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+            integerScale = 2,
+            inputMode = InputMode.GAMING_CAPTURED,
+            panelWidth = 2880,
+            panelHeight = 1800
+        )
+        assertEquals(3440 to 1440, gamingUltrawide.width to gamingUltrawide.height)
+        assertEquals(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, gamingUltrawide.appliedStrategy)
+        assertEquals(1, gamingUltrawide.appliedIntegerScale)
+    }
+
+    @Test
+    fun `displayResolutionCalculator computes real-monitor dimensions for fixed presets across all aspect ratios`() {
+        val cases = listOf(
+            Triple(DisplayPreset.DESKTOP_1080P, AspectRatioMode.RATIO_16_9, 1920 to 1080),
+            Triple(DisplayPreset.DESKTOP_1080P, AspectRatioMode.RATIO_16_10, 1728 to 1080),
+            Triple(DisplayPreset.DESKTOP_1080P, AspectRatioMode.RATIO_4_3, 1440 to 1080),
+            Triple(DisplayPreset.DESKTOP_1080P, AspectRatioMode.RATIO_21_9, 2560 to 1080),
+            Triple(DisplayPreset.DESKTOP_1080P, AspectRatioMode.RATIO_32_9, 3840 to 1080),
+            Triple(DisplayPreset.QHD_1440P, AspectRatioMode.RATIO_16_9, 2560 to 1440),
+            Triple(DisplayPreset.QHD_1440P, AspectRatioMode.RATIO_16_10, 2304 to 1440),
+            Triple(DisplayPreset.QHD_1440P, AspectRatioMode.RATIO_4_3, 1920 to 1440),
+            Triple(DisplayPreset.QHD_1440P, AspectRatioMode.RATIO_21_9, 3440 to 1440),
+            Triple(DisplayPreset.QHD_1440P, AspectRatioMode.RATIO_32_9, 5120 to 1440),
+            Triple(DisplayPreset.UHD_4K, AspectRatioMode.RATIO_16_9, 3840 to 2160),
+            Triple(DisplayPreset.UHD_4K, AspectRatioMode.RATIO_16_10, 3456 to 2160),
+            Triple(DisplayPreset.UHD_4K, AspectRatioMode.RATIO_4_3, 2880 to 2160),
+            Triple(DisplayPreset.UHD_4K, AspectRatioMode.RATIO_21_9, 5120 to 2160),
+            Triple(DisplayPreset.UHD_4K, AspectRatioMode.RATIO_32_9, 7680 to 2160)
+        )
+        cases.forEach { (preset, ratio, expected) ->
+            val out = DisplayResolutionCalculator.compute(
+                preset = preset,
+                aspectRatio = ratio,
+                scalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
+                integerScale = 1,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                panelWidth = 2880,
+                panelHeight = 1800
+            )
+            assertEquals("Mismatch for $preset / $ratio", expected.first to expected.second, out.width to out.height)
+        }
+    }
+
+    @Test
+    fun `displayResolutionCalculator steps down integer scale on small windows without fractional blur`() {
+        // 1000x700 @ 2x -> 500x350 is below 640x360, so steps down to 1x (1000x700)
+        val steppedDown = DisplayResolutionCalculator.compute(
+            preset = DisplayPreset.MATCH_WINDOW_SIZE,
+            aspectRatio = AspectRatioMode.FIT_TO_WINDOW,
+            scalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+            integerScale = 2,
+            inputMode = InputMode.DESKTOP_ABSOLUTE,
+            panelWidth = 2880,
+            panelHeight = 1800,
+            windowWidth = 1000,
+            windowHeight = 700
+        )
+        assertEquals(1000 to 700, steppedDown.width to steppedDown.height)
+        assertEquals(1, steppedDown.appliedIntegerScale)
+
+        // 1920x1200 @ 3x -> 640x400 meets 640x360 floor, stays at 3x
+        val exact3x = DisplayResolutionCalculator.compute(
+            preset = DisplayPreset.MATCH_WINDOW_SIZE,
+            aspectRatio = AspectRatioMode.FIT_TO_WINDOW,
+            scalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+            integerScale = 3,
+            inputMode = InputMode.DESKTOP_ABSOLUTE,
+            panelWidth = 2880,
+            panelHeight = 1800,
+            windowWidth = 1920,
+            windowHeight = 1200
+        )
+        assertEquals(640 to 400, exact3x.width to exact3x.height)
+        assertEquals(3, exact3x.appliedIntegerScale)
+
+        AspectRatioMode.entries.forEach { ratio ->
+            val out = DisplayResolutionCalculator.compute(
+                preset = DisplayPreset.MATCH_WINDOW_SIZE,
+                aspectRatio = ratio,
+                scalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+                integerScale = 3,
+                inputMode = InputMode.DESKTOP_ABSOLUTE,
+                panelWidth = 2880,
+                panelHeight = 1800,
+                windowWidth = 1000,
+                windowHeight = 700
+            )
+            assertTrue("Width too small for $ratio: ${out.width}", out.width >= DisplayResolutionCalculator.MIN_WIDTH)
+            assertTrue("Height too small for $ratio: ${out.height}", out.height >= DisplayResolutionCalculator.MIN_HEIGHT)
+            assertEquals("Width not even for $ratio: ${out.width}", 0, out.width % 2)
+            assertEquals("Height not even for $ratio: ${out.height}", 0, out.height % 2)
+        }
+    }
+
+    @Test
+    fun `preferences separate fullscreen and windowed scaling profiles and migrate rev_07 JSON cleanly`() {
+        val rev07Json = """{"windowMode":"WINDOWED","videoScaleMode":"FILL","desktopUiScalePercent":150,"bitrateMbps":180}"""
+        val decoded = DesktopPreferencesCodec.decode(rev07Json)
+        assertTrue(decoded is DesktopResult.Success)
+        val prefs = (decoded as DesktopResult.Success).value
+        assertEquals(WindowMode.WINDOWED, prefs.windowMode)
+        assertEquals(AspectRatioMode.FIT_TO_WINDOW, prefs.aspectRatio)
+        assertEquals(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, prefs.fullscreenScalingStrategy)
+        assertEquals(1, prefs.fullscreenIntegerScale)
+        assertEquals(DesktopScalingStrategy.INTEGER_SCALING, prefs.windowedScalingStrategy)
+        assertEquals(1, prefs.windowedIntegerScale)
+        assertEquals(180, prefs.bitrateMbps)
+
+        val updatedFs = prefs.withScalingForWindowMode(
+            WindowMode.BORDERLESS_FULLSCREEN,
+            DesktopScalingStrategy.INTEGER_SCALING,
+            2
+        )
+        assertEquals(DesktopScalingStrategy.INTEGER_SCALING, updatedFs.activeScalingStrategy(WindowMode.BORDERLESS_FULLSCREEN))
+        assertEquals(2, updatedFs.activeIntegerScale(WindowMode.BORDERLESS_FULLSCREEN))
+        assertEquals(1, updatedFs.activeIntegerScale(WindowMode.WINDOWED))
+
+        val updatedWin = updatedFs.withScalingForWindowMode(
+            WindowMode.WINDOWED,
+            DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
+            3
+        )
+        assertEquals(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, updatedWin.activeScalingStrategy(WindowMode.WINDOWED))
+        assertEquals(3, updatedWin.activeIntegerScale(WindowMode.WINDOWED))
+        assertEquals(2, updatedWin.activeIntegerScale(WindowMode.EXCLUSIVE_FULLSCREEN))
+    }
+
+    @Test
+    fun `findDpiServerCommandId matches Vibepollo SetDpi command names and rejects non-matches`() {
+        val commands = listOf(
+            ServerCommandEntry("0", "Launch Playnite"),
+            ServerCommandEntry("1", "DPI 150%"),
+            ServerCommandEntry("2", "DPI 125"),
+            ServerCommandEntry("3", "Set DPI 175%"),
+            ServerCommandEntry("4", "200% DPI"),
+            ServerCommandEntry("5", "DPI 1500")
+        )
+        assertEquals(1, DisplayResolutionCalculator.findDpiServerCommandId(commands, 150))
+        assertEquals(2, DisplayResolutionCalculator.findDpiServerCommandId(commands, 125))
+        assertEquals(3, DisplayResolutionCalculator.findDpiServerCommandId(commands, 175))
+        assertEquals(4, DisplayResolutionCalculator.findDpiServerCommandId(commands, 200))
+        assertNull(DisplayResolutionCalculator.findDpiServerCommandId(commands, 225))
+        assertNull(DisplayResolutionCalculator.findDpiServerCommandId(commands, 0))
+    }
+
+    @Test
+    fun `withNativeDpiForWindowMode updates Fullscreen and Windowed independently and sanitizes invalid values`() {
+        val prefs = DesktopPreferences(
+            fullscreenScalingStrategy = DesktopScalingStrategy.INTEGER_SCALING,
+            windowedScalingStrategy = DesktopScalingStrategy.INTEGER_SCALING
+        )
+        val withFsDpi = prefs.withNativeDpiForWindowMode(WindowMode.BORDERLESS_FULLSCREEN, 150)
+        assertEquals(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, withFsDpi.fullscreenScalingStrategy)
+        assertEquals(150, withFsDpi.activeNativeDpiPercent(WindowMode.BORDERLESS_FULLSCREEN))
+        assertEquals(DesktopScalingStrategy.INTEGER_SCALING, withFsDpi.windowedScalingStrategy)
+        assertEquals(0, withFsDpi.activeNativeDpiPercent(WindowMode.WINDOWED))
+
+        val withWinInvalid = withFsDpi.withNativeDpiForWindowMode(WindowMode.WINDOWED, 137)
+        assertEquals(DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI, withWinInvalid.windowedScalingStrategy)
+        assertEquals(0, withWinInvalid.activeNativeDpiPercent(WindowMode.WINDOWED))
+        assertEquals(150, withWinInvalid.activeNativeDpiPercent(WindowMode.EXCLUSIVE_FULLSCREEN))
     }
 }

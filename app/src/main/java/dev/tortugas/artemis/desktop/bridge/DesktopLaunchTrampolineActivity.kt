@@ -110,7 +110,20 @@ class DesktopLaunchTrampolineActivity : Activity() {
                 val withVd = req.useVirtualDisplay ?: prefs.useVirtualDisplay
 
                 withContext(Dispatchers.Main) {
-                    DesktopPrefsRepository.syncToLegacyPrefs(this@DesktopLaunchTrampolineActivity, prefs)
+                    DesktopPrefsRepository.syncToLegacyPrefs(
+                        this@DesktopLaunchTrampolineActivity,
+                        prefs,
+                        inputMode = resolvedMode,
+                        windowMode = resolvedWindow
+                    )
+                    if (req.width != null && req.height != null) {
+                        DesktopPrefsRepository.saveWindowResolutionForNextLaunch(
+                            this@DesktopLaunchTrampolineActivity,
+                            req.width,
+                            req.height,
+                            commitSync = true
+                        )
+                    }
                     val startIntent = ServerHelper.createStartIntent(
                         this@DesktopLaunchTrampolineActivity,
                         nvApp,
