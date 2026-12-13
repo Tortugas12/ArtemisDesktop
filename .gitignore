@@ -50,9 +50,15 @@ AGENTS.md
 *-antigravity-plan.md
 *.jks
 *.keystore
+*.p12
+key.properties
 keystore.properties
 .env*
 *_crash_fix.md
 *_modifications_rev_*.md
+*-bundle.zip
+*.bundle
+audit_output/
+audit_evidence/
 .kotlin/
 gradle/gradle-daemon-jvm.properties

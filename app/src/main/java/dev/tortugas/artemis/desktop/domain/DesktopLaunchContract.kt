@@ -41,16 +41,19 @@ object DesktopLaunchContract {
                 DesktopError.UserActionable("Unsupported launch scheme '$scheme'; expected '$expectedScheme'.")
             )
         }
-        val remainder = trimmed.substring(schemeIdx + 3)
-        val qIdx = remainder.indexOf('?')
-        val authorityAndPath = (if (qIdx >= 0) remainder.substring(0, qIdx) else remainder).trimEnd('/')
+        val withoutFragment = trimmed.substring(schemeIdx + 3).substringBefore('#')
+        val qIdx = withoutFragment.indexOf('?')
+        val authorityAndPath = (if (qIdx >= 0) withoutFragment.substring(0, qIdx) else withoutFragment).trimEnd('/')
         if (!authorityAndPath.equals("launch", ignoreCase = true)) {
             return DesktopResult.Failure(
                 DesktopError.UserActionable("Unsupported launch route '$authorityAndPath'; expected 'launch'.")
             )
         }
-        val queryRaw = if (qIdx >= 0) remainder.substring(qIdx + 1) else ""
-        val params = parseQuery(queryRaw)
+        val queryRaw = if (qIdx >= 0) withoutFragment.substring(qIdx + 1) else ""
+        val params = when (val parsedParams = parseQuery(queryRaw)) {
+            is DesktopResult.Success -> parsedParams.value
+            is DesktopResult.Failure -> return parsedParams
+        }
 
         val host = params["host"]?.trim().orEmpty()
         if (host.isBlank()) {
@@ -160,23 +163,36 @@ object DesktopLaunchContract {
         return if (parsed in min..max) parsed else null
     }
 
-    private fun parseQuery(query: String): Map<String, String> {
-        if (query.isBlank()) return emptyMap()
+    private fun parseQuery(query: String): DesktopResult<Map<String, String>> {
+        if (query.isBlank()) return DesktopResult.Success(emptyMap())
         val result = linkedMapOf<String, String>()
         for (part in query.split('&')) {
             if (part.isEmpty()) continue
             val eq = part.indexOf('=')
-            val key = decode(if (eq >= 0) part.substring(0, eq) else part)
-            val value = if (eq >= 0) decode(part.substring(eq + 1)) else ""
+            val key = when (val decodedKey = decode(if (eq >= 0) part.substring(0, eq) else part)) {
+                is DesktopResult.Success -> decodedKey.value
+                is DesktopResult.Failure -> return decodedKey
+            }
+            val value = if (eq >= 0) {
+                when (val decodedVal = decode(part.substring(eq + 1))) {
+                    is DesktopResult.Success -> decodedVal.value
+                    is DesktopResult.Failure -> return decodedVal
+                }
+            } else {
+                ""
+            }
             if (key.isNotEmpty()) {
                 result[key] = value
             }
         }
-        return result
+        return DesktopResult.Success(result)
     }
 
-    private fun decode(raw: String): String =
-        URLDecoder.decode(raw, StandardCharsets.UTF_8.name())
+    private fun decode(raw: String): DesktopResult<String> = try {
+        DesktopResult.Success(URLDecoder.decode(raw.replace("+", "%2B"), StandardCharsets.UTF_8.name()))
+    } catch (ex: IllegalArgumentException) {
+        DesktopResult.Failure(DesktopError.UserActionable("Malformed percent-encoding in launch URI.", ex))
+    }
 
     private fun encode(raw: String): String =
         URLEncoder.encode(raw, StandardCharsets.UTF_8.name()).replace("+", "%20")

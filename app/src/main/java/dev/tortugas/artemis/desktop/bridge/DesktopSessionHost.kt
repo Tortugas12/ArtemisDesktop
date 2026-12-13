@@ -27,6 +27,7 @@ import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.ServerCommandEntry
 import dev.tortugas.artemis.desktop.domain.SessionHudState
+import dev.tortugas.artemis.desktop.domain.SessionStatsSnapshot
 import dev.tortugas.artemis.desktop.domain.WindowMode
 import dev.tortugas.artemis.desktop.ui.SessionOverlayRoot
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 interface DesktopOverlayCallbacks {
@@ -69,7 +71,8 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     private var httpConn: NvHTTP? = null
     private var inputController: DesktopInputController? = null
     private var overlayView: ComposeView? = null
-    private var streamContainerRef: StreamContainer? = null
+    private var contentRootRef: View? = null
+    private var contentLayoutListener: View.OnLayoutChangeListener? = null
     private var returnPackage: String? = null
     private var statusBannerRunnable: Runnable? = null
     private var pendingDpiRunnable: Runnable? = null
@@ -81,7 +84,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     val hudState: StateFlow<SessionHudState> = _hudState.asStateFlow()
 
     fun attach(container: StreamContainer, connection: NvConnection?, translator: KeyboardTranslator?, http: NvHTTP?) {
-        httpConn = http; streamContainerRef = container; attachTimestampMs = SystemClock.elapsedRealtime(); lastRequestedResize = null
+        httpConn = http; attachTimestampMs = SystemClock.elapsedRealtime(); lastRequestedResize = null
         if (!sessionRegistered) { sessionRegistered = true; DesktopSessionRegistry.onSessionAttached() }
         val prefs = prefsRepo.current; val isResizeReconnect = game.intent.getBooleanExtra(EXTRA_IS_RESIZE_RECONNECT, false)
         game.intent.removeExtra(EXTRA_IS_RESIZE_RECONNECT)
@@ -95,7 +98,8 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
             appName = game.intent.getStringExtra(Game.EXTRA_APP_NAME) ?: "Stream",
             inputMode = initialInputMode, windowMode = actualInitialWindow, serverCommands = cmds,
             activeScalingStrategy = prefs.activeScalingStrategy(actualInitialWindow), activeIntegerScale = prefs.activeIntegerScale(actualInitialWindow),
-            activeNativeDpiPercent = prefs.activeNativeDpiPercent(actualInitialWindow), aspectRatio = prefs.aspectRatio
+            activeNativeDpiPercent = prefs.activeNativeDpiPercent(actualInitialWindow), aspectRatio = prefs.aspectRatio,
+            stats = SessionStatsSnapshot(codecLabel = prefs.videoCodec.name, resolutionLabel = "${game.streamWidth}x${game.streamHeight}")
         )
         if (prefs.showShortcutHintsOnStart && !isResizeReconnect) showStatusToast("Ctrl+Alt+Shift+M Mode • Ctrl+Alt+Shift+X Island", 3000L)
         hardwareMonitor.start()
@@ -109,8 +113,10 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
             onCaptureStateChanged = { captured -> _hudState.value = _hudState.value.copy(isPointerCaptured = captured) },
             onPointerRecapturedByClick = { showStatusToast("Pointer Captured") }
         ).also { it.applyMode(initialInputMode, prefs) }
-        container.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
-            if (SystemClock.elapsedRealtime() - attachTimestampMs < 1500L) return@addOnLayoutChangeListener
+        contentLayoutListener?.let { contentRootRef?.removeOnLayoutChangeListener(it) }
+        val contentRoot = game.findViewById<View>(android.R.id.content) ?: container
+        val layoutListener = View.OnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+            if (SystemClock.elapsedRealtime() - attachTimestampMs < 1500L) return@OnLayoutChangeListener
             windowController.onSurfaceSizeChanged(r - l, b - t, game.streamWidth, game.streamHeight, _hudState.value.windowMode, prefsRepo.current, _hudState.value.inputMode) { suggested ->
                 if (suggested == null) { _hudState.value = _hudState.value.copy(resizePromptSize = null); return@onSurfaceSizeChanged }
                 if (suggested == lastRequestedResize) return@onSurfaceSizeChanged
@@ -118,6 +124,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
                 else _hudState.value = _hudState.value.copy(resizePromptSize = suggested)
             }
         }
+        contentRootRef = contentRoot; contentLayoutListener = layoutListener; contentRoot.addOnLayoutChangeListener(layoutListener)
         attachNonFocusableOverlay()
     }
 
@@ -164,20 +171,27 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         else clipboardBridge.onWindowFocusLost(httpConn, prefs.clipboardSyncEnabled) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = it) }
     }
 
-    fun onPerfTextUpdate(rawText: String) {
+    fun onPerfTextUpdate(@Suppress("UNUSED_PARAMETER") rawText: String) {}
+
+    fun onStructuredPerfUpdate(fps: Float, decodeLatencyMs: Float, width: Int, height: Int) {
         if (!_hudState.value.statsHudVisible) return
-        val fps = Regex("FPS[:\\s]+(\\d+)", RegexOption.IGNORE_CASE).find(rawText)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        val dec = Regex("(\\d+(?:\\.\\d+)?)\\s*ms", RegexOption.IGNORE_CASE).find(rawText)?.groupValues?.getOrNull(1)?.toFloatOrNull()
-        val cur = _hudState.value.stats
-        val next = cur.copy(fps = fps ?: cur.fps, decodeLatencyMs = dec ?: cur.decodeLatencyMs, codecLabel = prefsRepo.current.videoCodec.name, resolutionLabel = "${game.streamWidth}x${game.streamHeight}")
-        if (next != cur) _hudState.value = _hudState.value.copy(stats = next)
+        val resW = if (width > 0) width else game.streamWidth
+        val resH = if (height > 0) height else game.streamHeight
+        _hudState.update { state ->
+            if (!state.statsHudVisible) return@update state
+            val next = state.stats.copy(fps = fps.toInt(), decodeLatencyMs = decodeLatencyMs, codecLabel = prefsRepo.current.videoCodec.name, resolutionLabel = "${resW}x${resH}")
+            if (next == state.stats) state else state.copy(stats = next)
+        }
     }
 
     fun detach() {
+        game.setDesktopPerfStatsEnabled(false)
+        contentLayoutListener?.let { contentRootRef?.removeOnLayoutChangeListener(it) }
+        contentRootRef = null; contentLayoutListener = null
         statusBannerRunnable?.let { mainHandler.removeCallbacks(it) }; statusBannerRunnable = null
         pendingDpiRunnable?.let { mainHandler.removeCallbacks(it) }; pendingDpiRunnable = null
         if (sessionRegistered) { sessionRegistered = false; DesktopSessionRegistry.onSessionDetached() }
-        hardwareMonitor.stop(); windowController.destroy(); scope.cancel(); overlayView = null; streamContainerRef = null
+        hardwareMonitor.stop(); windowController.destroy(); scope.cancel(); overlayView = null
     }
 
     private fun handleShortcut(action: DesktopShortcutAction) = when (action) {
@@ -254,8 +268,8 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     }
     private fun applyLiveDisplayChange(prefs: DesktopPreferences, mode: InputMode, targetWindowMode: WindowMode, label: String): Boolean {
         val probe = DesktopWindowController.detectBestDisplayMode(game)
-        val winW = if (targetWindowMode == WindowMode.WINDOWED) streamContainerRef?.width?.takeIf { it > 0 } else null
-        val winH = if (targetWindowMode == WindowMode.WINDOWED) streamContainerRef?.height?.takeIf { it > 0 } else null
+        val winW = if (targetWindowMode == WindowMode.WINDOWED) contentRootRef?.width?.takeIf { it > 0 } else null
+        val winH = if (targetWindowMode == WindowMode.WINDOWED) contentRootRef?.height?.takeIf { it > 0 } else null
         val effectivePreset = if (targetWindowMode == WindowMode.WINDOWED && prefs.displayPreset == DisplayPreset.AUTO_MATCH_DISPLAY) DisplayPreset.MATCH_WINDOW_SIZE else prefs.displayPreset
         val target = DisplayResolutionCalculator.compute(effectivePreset, prefs.aspectRatio, prefs.activeScalingStrategy(targetWindowMode), prefs.activeIntegerScale(targetWindowMode), mode, probe.width, probe.height, winW, winH)
         if (target.width == game.streamWidth && target.height == game.streamHeight) { showStatusToast("$label (${target.label})"); return false }
@@ -272,7 +286,11 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         }
     }
     override fun onToggleInputGrab() { val c = inputController ?: return; showStatusToast(if (c.toggleUserPointerRelease(prefsRepo.current)) "Pointer Released" else "Pointer Captured") }
-    override fun onToggleStatsHud() { _hudState.value = _hudState.value.copy(statsHudVisible = !_hudState.value.statsHudVisible) }
+    override fun onToggleStatsHud() {
+        val nextVisible = !_hudState.value.statsHudVisible
+        _hudState.value = _hudState.value.copy(statsHudVisible = nextVisible)
+        game.setDesktopPerfStatsEnabled(nextVisible)
+    }
     override fun onToggleQuickMenu(open: Boolean) = setCommandIslandVisible(open || _hudState.value.commandIslandVisible, openQuick = open)
     override fun onSendCtrlAltDel() = game.sendKeys(shortArrayOf(0xA2.toShort(), 0xA4.toShort(), 0x2E.toShort()))
     override fun onSendWinKey() = game.sendKeys(shortArrayOf(KeyboardTranslator.VK_LWIN.toShort()))

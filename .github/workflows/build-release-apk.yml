@@ -2,7 +2,7 @@ name: Build Artemis Desktop APK (arm64-v8a)
 
 on:
   push:
-    branches: [main, 'feature/*']
+    branches: ['main', 'feat/**', 'fix/**', 'audit/**', 'chore/**']
     tags: ['v*']
   pull_request:
     branches: [main]

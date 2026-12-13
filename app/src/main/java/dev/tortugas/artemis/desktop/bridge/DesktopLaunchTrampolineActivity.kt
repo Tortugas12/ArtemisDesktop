@@ -97,7 +97,11 @@ class DesktopLaunchTrampolineActivity : Activity() {
                     return@launch
                 }
 
-                val nvApp = resolveApp(refreshed, req.appIdentifier)
+                val nvApp = resolveApp(cmBinder, refreshed, req.appIdentifier)
+                if (nvApp == null) {
+                    failAndFinish("App '${req.appIdentifier}' was not found on '${refreshed.name}'.")
+                    return@launch
+                }
                 val entry = AppEntry(
                     appId = nvApp.appId,
                     name = nvApp.appName,
@@ -149,28 +153,38 @@ class DesktopLaunchTrampolineActivity : Activity() {
     private fun findHost(
         cmBinder: ComputerManagerService.ComputerManagerBinder,
         identifier: String
-    ): ComputerDetails? {
-        cmBinder.getComputer(identifier)?.let { return it }
-        val dummy = ComputerDetails().apply {
-            manualAddress = ComputerDetails.AddressTuple(identifier, NvHTTP.DEFAULT_HTTP_PORT)
-        }
-        return if (cmBinder.addComputerBlocking(dummy)) {
-            cmBinder.getComputer(dummy.uuid) ?: dummy
-        } else {
-            null
-        }
-    }
+    ): ComputerDetails? = cmBinder.findPairedComputer(identifier)
 
-    private fun resolveApp(details: ComputerDetails, appIdentifier: String): NvApp {
+    private suspend fun resolveApp(
+        cmBinder: ComputerManagerService.ComputerManagerBinder,
+        details: ComputerDetails,
+        appIdentifier: String
+    ): NvApp? {
         val numericId = appIdentifier.toIntOrNull()
         val parsedApps = details.rawAppList?.takeIf { it.isNotBlank() }?.let { raw ->
             NvHTTP.getAppListByReader(StringReader(raw))
         } ?: emptyList()
 
-        return parsedApps.firstOrNull { app ->
+        parsedApps.firstOrNull { app ->
             (numericId != null && app.appId == numericId) ||
                 app.appName.equals(appIdentifier, ignoreCase = true)
-        } ?: NvApp(appIdentifier, "", numericId ?: 0, false)
+        }?.let { return it }
+
+        val fetched = HostOperationsHelper.fetchApps(this, cmBinder, details)
+        if (fetched is DesktopResult.Success) {
+            fetched.value.firstOrNull { entry ->
+                (numericId != null && entry.appId == numericId) ||
+                    entry.name.equals(appIdentifier, ignoreCase = true)
+            }?.let { entry ->
+                return NvApp(entry.name, entry.appUuid ?: "", entry.appId, entry.isHdrSupported)
+            }
+        }
+
+        return if (numericId != null && numericId > 0) {
+            NvApp(appIdentifier, "", numericId, false)
+        } else {
+            null
+        }
     }
 
     private fun failAndFinish(message: String) {

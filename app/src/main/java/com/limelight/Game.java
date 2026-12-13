@@ -593,6 +593,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
 
         if (appId == StreamConfiguration.INVALID_APP_ID) {
+            if (spinner != null) {
+                spinner.dismiss();
+                spinner = null;
+            }
             finish();
             return;
         }
@@ -3993,6 +3997,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     public void reconnectForDesktopResize() { reconnectingForDesktopResize = true; quitOnStop = false; recreate(); }
     public int getStreamWidth() { return displayWidth; }
     public int getStreamHeight() { return displayHeight; }
+    public void setDesktopPerfStatsEnabled(boolean enabled) {
+        if (decoderRenderer != null) decoderRenderer.setDesktopPerfStatsEnabled(enabled);
+    }
+
+    @Override
+    public void onStructuredPerfUpdate(float fps, float decodeLatencyMs, int width, int height) {
+        if (desktopSessionHost != null) desktopSessionHost.onStructuredPerfUpdate(fps, decodeLatencyMs, width, height);
+    }
 
     @Override
     public void onPerfUpdate(final String text) {

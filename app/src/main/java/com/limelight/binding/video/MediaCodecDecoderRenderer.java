@@ -191,8 +191,15 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int numSpsIn;
     private int numPpsIn;
     private int numVpsIn;
-    private int numFramesIn;
-    private int numFramesOut;
+    private volatile int numFramesIn;
+    private volatile int numFramesOut;
+    private volatile long lastInputNs = 0L;
+    private volatile boolean pendingIdrAfterWatchdogFlush = false;
+    private volatile boolean desktopPerfStatsEnabled = false;
+
+    public void setDesktopPerfStatsEnabled(boolean enabled) {
+        this.desktopPerfStatsEnabled = enabled;
+    }
 
     private int targetFps = 0;
 
@@ -1480,23 +1487,17 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         doCodecRecoveryIfRequired(CR_FLAG_RENDER_THREAD);
                     }
 
-                    /* WATCHDOG_C2_SLEEP */
+                    /* WATCHDOG_C2_SLEEP: only recover when input frames are actively queued without output */
                     if (!stopping && receivedAnyOutput) {
-                        try {
-                            final long __nowNs = System.nanoTime();
-                            if (__nowNs - lastOutputNs > 1_200_000_000L) { // ~1.2s without output → likely C2 sleep
-                                LimeLog.warning("Decoder watchdog: no output >1.2s, flushing codec to recover...");
-                                try {
-                                    videoDecoder.flush();
-                                } catch (Throwable ignored) {}
-                                try {
-                                    android.os.Bundle __poke = new android.os.Bundle();
-                                    __poke.putInt("priority", 0);
-                                    videoDecoder.setParameters(__poke);
-                                } catch (Throwable ignored) {}
-                                lastOutputNs = __nowNs;
-                            }
-                        } catch (Throwable ignored) {}
+                        final long __nowNs = System.nanoTime();
+                        final int queuedFrames = numFramesIn - numFramesOut;
+                        final boolean inputRecentlySubmitted = lastInputNs > 0L && (__nowNs - lastInputNs) < 500_000_000L;
+                        if (queuedFrames > 4 && inputRecentlySubmitted && (__nowNs - lastOutputNs) > 1_200_000_000L) {
+                            LimeLog.warning("Decoder watchdog: " + queuedFrames + " frames queued with no output >1.2s; scheduling thread-safe flush + IDR.");
+                            pendingIdrAfterWatchdogFlush = true;
+                            codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_FLUSH);
+                            lastOutputNs = __nowNs;
+                        }
                     }
                 }
             }
@@ -1756,6 +1757,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             // Don't bother if we're stopping
             return MoonBridge.DR_OK;
         }
+        if (pendingIdrAfterWatchdogFlush) {
+            if (frameType == MoonBridge.FRAME_TYPE_IDR) {
+                pendingIdrAfterWatchdogFlush = false;
+            } else {
+                doCodecRecoveryIfRequired(CR_FLAG_INPUT_THREAD);
+                return MoonBridge.DR_NEED_IDR;
+            }
+        }
 
         if (lastFrameNumber == 0) {
             activeWindowVideoStats.measurementStartTimestamp = SystemClock.uptimeMillis();
@@ -1778,7 +1787,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Flip stats windows roughly every second
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
-            if (prefs.enablePerfOverlay || prefs.enablePerfLogging) {
+            if (prefs.enablePerfOverlay || prefs.enablePerfLogging || desktopPerfStatsEnabled) {
                 VideoStats lastTwo = new VideoStats();
                 lastTwo.add(lastWindowVideoStats);
                 lastTwo.add(activeWindowVideoStats);
@@ -1795,7 +1804,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     decoder = "(unknown)";
                 }
 
-                float decodeTimeMs = (float)lastTwo.decoderTimeMs / lastTwo.totalFramesReceived;
+                float decodeTimeMs = lastTwo.totalFramesReceived > 0
+                        ? (float)lastTwo.decoderTimeMs / lastTwo.totalFramesReceived
+                        : 0f;
                 long rttInfo = MoonBridge.getEstimatedRttInfo();
                 StringBuilder sb = new StringBuilder();
                 if(prefs.enablePerfOverlayLite){
@@ -1883,8 +1894,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     sb.append(context.getString(R.string.perf_overlay_dectime, decodeTimeMs));
                 }
                 String fullLog = sb.toString();
-                if(prefs.enablePerfOverlay) {
+                if (prefs.enablePerfOverlay && perfListener != null) {
                     perfListener.onPerfUpdate(fullLog);
+                }
+                if (desktopPerfStatsEnabled && perfListener != null) {
+                    float liveFps = fps.renderedFps > 0f ? fps.renderedFps : fps.totalFps;
+                    perfListener.onStructuredPerfUpdate(liveFps, decodeTimeMs, initialWidth, initialHeight);
                 }
                 // Best latency is only met at requested highest fps, rest can be ignored
                 Boolean targetFpsMatched = ((int) fps.totalFps == (int) prefs.fps);
@@ -2162,6 +2177,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         lastTimestampUs = timestampUs;
 
         numFramesIn++;
+        lastInputNs = System.nanoTime();
 
         if (decodeUnitLength > nextInputBuffer.limit() - nextInputBuffer.position()) {
             IllegalArgumentException exception = new IllegalArgumentException(

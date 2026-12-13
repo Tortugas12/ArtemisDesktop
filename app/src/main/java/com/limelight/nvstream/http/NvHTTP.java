@@ -86,7 +86,7 @@ public class NvHTTP {
     private X509TrustManager defaultTrustManager;
     private X509TrustManager trustManager;
     private X509KeyManager keyManager;
-    private X509Certificate serverCert;
+    private volatile X509Certificate serverCert;
 
     void setServerCert(X509Certificate serverCert) {
         this.serverCert = serverCert;
@@ -136,40 +136,26 @@ public class NvHTTP {
                 throw new IllegalStateException("Should never be called");
             }
             public void checkServerTrusted(X509Certificate[] certs, String authType) throws CertificateException {
-                try {
-                    // Try the default trust manager first to allow pairing with certificates
-                    // that chain up to a trusted root CA. This will raise CertificateException
-                    // if the certificate is not trusted (expected for GFE's self-signed certs).
-                    defaultTrustManager.checkServerTrusted(certs, authType);
-                } catch (CertificateException e) {
-                    // Check the server certificate if we've paired to this host
-                    if (certs.length == 1 && NvHTTP.this.serverCert != null) {
-                        if (!certs[0].equals(NvHTTP.this.serverCert)) {
-                            throw new CertificateException("Certificate mismatch");
-                        }
+                if (NvHTTP.this.serverCert != null) {
+                    if (certs == null || certs.length != 1 || !certs[0].equals(NvHTTP.this.serverCert)) {
+                        throw new CertificateException("Pinned host certificate mismatch");
                     }
-                    else {
-                        // The cert chain doesn't look like a self-signed cert or we don't have
-                        // a certificate pinned, so re-throw the original validation error.
-                        throw e;
-                    }
+                    return;
                 }
+                defaultTrustManager.checkServerTrusted(certs, authType);
             }
         };
 
         HostnameVerifier hv = new HostnameVerifier() {
             public boolean verify(String hostname, SSLSession session) {
-                try {
-                    Certificate[] certificates = session.getPeerCertificates();
-                    if (certificates.length == 1 && certificates[0].equals(NvHTTP.this.serverCert)) {
-                        // Allow any hostname if it's our pinned cert
-                        return true;
+                if (NvHTTP.this.serverCert != null) {
+                    try {
+                        Certificate[] certificates = session.getPeerCertificates();
+                        return certificates != null && certificates.length == 1 && certificates[0].equals(NvHTTP.this.serverCert);
+                    } catch (SSLPeerUnverifiedException e) {
+                        return false;
                     }
-                } catch (SSLPeerUnverifiedException e) {
-                    e.printStackTrace();
                 }
-
-                // Fall back to default HostnameVerifier for validating CA-issued certs
                 return HttpsURLConnection.getDefaultHostnameVerifier().verify(hostname, session);
             }
         };

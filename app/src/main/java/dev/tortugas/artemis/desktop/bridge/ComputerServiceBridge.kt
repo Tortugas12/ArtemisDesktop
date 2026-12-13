@@ -58,6 +58,7 @@ class ComputerServiceBridge(
     private val quitAppOp: suspend (Context, ComputerManagerService.ComputerManagerBinder, ComputerDetails) -> DesktopResult<Unit> = HostOperationsHelper::quitRunningApp
 ) {
     private val rawDetails = linkedMapOf<String, ComputerDetails>()
+    private val inFlightAppFetches = mutableSetOf<String>()
     private val isConnecting = AtomicBoolean(false)
     private var binder: ComputerManagerService.ComputerManagerBinder? = null
     private var readyJob: Job? = null
@@ -169,14 +170,17 @@ class ComputerServiceBridge(
     }
 
     fun refreshApps(hostUuid: String) {
-        val cmBinder = binder ?: return
-        val details = rawDetails[hostUuid] ?: cmBinder.getComputer(hostUuid) ?: return
-        if (details.pairState != PairingManager.PairState.PAIRED || details.activeAddress == null) return
-        scope.launch {
-            when (val res = HostOperationsHelper.fetchApps(context, cmBinder, details)) {
-                is DesktopResult.Success -> _state.value = _state.value.copy(appsByHost = _state.value.appsByHost + (hostUuid to res.value), error = null)
-                is DesktopResult.Failure -> _state.value = _state.value.copy(error = res.error)
-            }
+        val cmBinder = binder ?: run { inFlightAppFetches.remove(hostUuid); return }
+        val details = rawDetails[hostUuid] ?: cmBinder.getComputer(hostUuid) ?: run { inFlightAppFetches.remove(hostUuid); return }
+        if (details.pairState != PairingManager.PairState.PAIRED || details.activeAddress == null) { inFlightAppFetches.remove(hostUuid); return }
+        inFlightAppFetches.add(hostUuid)
+        scope.launch(mainDispatcher) {
+            try {
+                when (val res = HostOperationsHelper.fetchApps(context, cmBinder, details)) {
+                    is DesktopResult.Success -> _state.value = _state.value.copy(appsByHost = _state.value.appsByHost + (hostUuid to res.value), error = null)
+                    is DesktopResult.Failure -> _state.value = _state.value.copy(error = res.error)
+                }
+            } finally { inFlightAppFetches.remove(hostUuid) }
         }
     }
 
@@ -295,5 +299,9 @@ class ComputerServiceBridge(
             }
         }
         _state.value = _state.value.copy(hosts = summaries, selectedHostUuid = selected, appsByHost = updatedApps)
+        if (selected == details.uuid && details.pairState == PairingManager.PairState.PAIRED &&
+            details.state == ComputerDetails.State.ONLINE && updatedApps[selected].isNullOrEmpty() &&
+            inFlightAppFetches.add(selected)
+        ) refreshApps(selected)
     }
 }

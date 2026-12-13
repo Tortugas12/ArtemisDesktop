@@ -290,6 +290,32 @@ public class ComputerManagerService extends Service {
             return null;
         }
 
+        public ComputerDetails findPairedComputer(String identifier) {
+            if (identifier == null || identifier.trim().isEmpty()) {
+                return null;
+            }
+            String needle = identifier.trim();
+            synchronized (pollingTuples) {
+                for (PollingTuple tuple : pollingTuples) {
+                    ComputerDetails c = tuple.computer;
+                    if (c.pairState != PairingManager.PairState.PAIRED) {
+                        continue;
+                    }
+                    if (needle.equalsIgnoreCase(c.uuid) || (c.name != null && needle.equalsIgnoreCase(c.name))) {
+                        return c;
+                    }
+                    if ((c.localAddress != null && needle.equalsIgnoreCase(c.localAddress.address))
+                            || (c.remoteAddress != null && needle.equalsIgnoreCase(c.remoteAddress.address))
+                            || (c.manualAddress != null && needle.equalsIgnoreCase(c.manualAddress.address))
+                            || (c.ipv6Address != null && needle.equalsIgnoreCase(c.ipv6Address.address))
+                            || (c.activeAddress != null && needle.equalsIgnoreCase(c.activeAddress.address))) {
+                        return c;
+                    }
+                }
+            }
+            return null;
+        }
+
         public void invalidateStateForComputer(String uuid) {
             synchronized (pollingTuples) {
                 for (PollingTuple tuple : pollingTuples) {

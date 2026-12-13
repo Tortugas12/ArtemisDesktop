@@ -664,4 +664,60 @@ class DesktopBridgeTests {
         assertEquals("3440x1440", legacy.getString("list_resolution", null))
         assertEquals("fit", legacy.getString("list_video_scale_mode", null))
     }
+
+    @Test
+    fun `desktopSessionHost structured perf updates gate on statsHudVisible and toggle decoder telemetry`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val mockGame = Mockito.mock(com.limelight.Game::class.java)
+        Mockito.`when`(mockGame.applicationContext).thenReturn(context)
+        Mockito.`when`(mockGame.getSystemService(Context.CLIPBOARD_SERVICE))
+            .thenReturn(context.getSystemService(Context.CLIPBOARD_SERVICE))
+        Mockito.`when`(mockGame.getSystemService(Context.INPUT_SERVICE))
+            .thenReturn(context.getSystemService(Context.INPUT_SERVICE))
+        Mockito.`when`(mockGame.streamWidth).thenReturn(2560)
+        Mockito.`when`(mockGame.streamHeight).thenReturn(1440)
+
+        val host = DesktopSessionHost(mockGame)
+
+        // Hidden HUD -> early-return without mutating stats
+        host.onStructuredPerfUpdate(fps = 119.6f, decodeLatencyMs = 2.4f, width = 2560, height = 1440)
+        assertFalse(host.hudState.value.statsHudVisible)
+        assertEquals(0, host.hudState.value.stats.fps)
+        assertEquals("", host.hudState.value.stats.resolutionLabel)
+
+        // Toggle HUD on -> enables decoder telemetry and accepts structured updates
+        host.onToggleStatsHud()
+        Mockito.verify(mockGame).setDesktopPerfStatsEnabled(true)
+        assertTrue(host.hudState.value.statsHudVisible)
+
+        host.onStructuredPerfUpdate(fps = 119.6f, decodeLatencyMs = 2.4f, width = 2880, height = 1800)
+        assertEquals(119, host.hudState.value.stats.fps)
+        assertEquals(2.4f, host.hudState.value.stats.decodeLatencyMs, 0.001f)
+        assertEquals("2880x1800", host.hudState.value.stats.resolutionLabel)
+
+        // Fallback to game.streamWidth/Height when width/height <= 0
+        host.onStructuredPerfUpdate(fps = 60.0f, decodeLatencyMs = 4.1f, width = 0, height = 0)
+        assertEquals(60, host.hudState.value.stats.fps)
+        assertEquals("2560x1440", host.hudState.value.stats.resolutionLabel)
+
+        // Detach disables decoder telemetry cleanly
+        host.detach()
+        Mockito.verify(mockGame).setDesktopPerfStatsEnabled(false)
+    }
+
+    @Test
+    fun `displayResolutionCalculator computes wider resize dimensions when content root expands past 16x9`() {
+        val expanded = dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator.compute(
+            preset = DisplayPreset.MATCH_WINDOW_SIZE,
+            aspectRatio = AspectRatioMode.FIT_TO_WINDOW,
+            scalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
+            integerScale = 1,
+            inputMode = InputMode.DESKTOP_ABSOLUTE,
+            panelWidth = 2880,
+            panelHeight = 1800,
+            windowWidth = 2400,
+            windowHeight = 1000
+        )
+        assertEquals(2400 to 1000, expanded.width to expanded.height)
+    }
 }

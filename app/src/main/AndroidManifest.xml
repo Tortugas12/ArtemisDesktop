@@ -66,9 +66,11 @@
             android:name=".PosterContentProvider"
             android:authorities="poster.${applicationId}"
             android:enabled="true"
-            android:exported="true">
+            android:exported="false">
         </provider>
-        <receiver android:name=".StartExternalDisplayControlReceiver" />
+        <receiver
+            android:name=".StartExternalDisplayControlReceiver"
+            android:exported="false" />
         <!-- Samsung multi-window support -->
         <uses-library
             android:name="com.sec.android.app.multiwindow"
@@ -121,7 +123,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="${deepLinkScheme}" android:host="launch" />
             </intent-filter>
         </activity>
@@ -138,25 +139,16 @@
         <activity
             android:name=".ShortcutTrampoline"
             android:noHistory="true"
-            android:exported="true"
+            android:exported="false"
             android:resizeableActivity="true"
             android:enableOnBackInvokedCallback="true"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density">
             <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
             <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:host="*" />
-                <data android:mimeType="*/*" />
-                <data android:pathPattern=".*\.art" />
-            </intent-filter>
         </activity>
         <activity
             android:name=".AppView"
+            android:exported="false"
             android:resizeableActivity="true"
             android:enableOnBackInvokedCallback="true"
             android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
@@ -165,6 +157,7 @@
         </activity>
         <activity
             android:name=".ProfilesActivity"
+            android:exported="false"
             android:resizeableActivity="true"
             android:enableOnBackInvokedCallback="true"
             android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
@@ -174,6 +167,7 @@
         </activity>
         <activity
             android:name=".EditProfileActivity"
+            android:exported="false"
             android:resizeableActivity="true"
             android:enableOnBackInvokedCallback="true"
             android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
@@ -191,6 +185,7 @@
             android:theme="@style/ExternalDisplayControllerTheme"/>
         <activity
             android:name=".preferences.StreamSettings"
+            android:exported="false"
             android:resizeableActivity="true"
             android:enableOnBackInvokedCallback="true"
             android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
@@ -202,7 +197,7 @@
         </activity>
         <activity
             android:name=".preferences.AddComputerManually"
-            android:exported="true"
+            android:exported="false"
             android:resizeableActivity="true"
             android:windowSoftInputMode="stateVisible"
             android:enableOnBackInvokedCallback="true"
@@ -210,16 +205,10 @@
             android:label="Add Computer Manually">
             <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
             <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
-
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="art" />
-            </intent-filter>
         </activity>
         <activity
             android:name=".Game"
+            android:exported="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true"
@@ -244,16 +233,20 @@
 
         <service
             android:name=".discovery.DiscoveryService"
+            android:exported="false"
             android:label="mDNS PC Auto-Discovery Service" />
         <service
             android:name=".computers.ComputerManagerService"
+            android:exported="false"
             android:label="Computer Management Service" />
         <service
             android:name=".binding.input.driver.UsbDriverService"
+            android:exported="false"
             android:label="Usb Driver Service" />
 
         <activity
             android:name=".HelpActivity"
+            android:exported="false"
             android:resizeableActivity="true"
             android:enableOnBackInvokedCallback="true"
             android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
@@ -263,6 +256,7 @@
 
 
         <activity android:name=".DebugInfoActivity"
+            android:exported="false"
             android:launchMode="singleTask"/>
 
         <!-- 无障碍 实体键盘 屏蔽某些快捷键 -->

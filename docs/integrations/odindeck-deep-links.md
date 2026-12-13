@@ -35,6 +35,12 @@ artemisdesktop://launch?host=<hostUuidOrAddress>&app=<appIdOrName>&mode=<auto|de
 
 *Forward-compatibility guarantee:* Unknown query parameters are safely ignored.
 
+*Security & Cold-Start Behavior (`rev_08`):*
+* Deep links are restricted to **native Android `ACTION_VIEW` intents** (OdinDeck, shortcuts, ADB) and are **not** `BROWSABLE` from web browsers.
+* Only **already-paired** hosts in Artemis Desktop can be targeted (by UUID, hostname, or saved IP); unknown hosts are rejected without network probing.
+* When launching cold by app title (e.g., `app=Virtual%20Desktop`), Artemis Desktop automatically fetches `/applist` from the paired host before starting the stream.
+
+
 ---
 
 ## 3. Step-by-Step Setup in Settings

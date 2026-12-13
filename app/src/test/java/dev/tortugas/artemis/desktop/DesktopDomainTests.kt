@@ -92,6 +92,26 @@ class DesktopDomainTests {
     }
 
     @Test
+    fun `launch URI rejects malformed percent-encoding, strips fragments, and preserves literal plus`() {
+        val badHex = DesktopLaunchContract.parseLaunchUri("artemisdesktop://launch?host=pc&app=Bad%ZZName")
+        assertTrue(badHex is DesktopResult.Failure)
+        assertTrue((badHex as DesktopResult.Failure).error is DesktopError.UserActionable)
+
+        val trailingPercent = DesktopLaunchContract.parseLaunchUri("artemisdesktop://launch?host=pc&app=Trailing%")
+        assertTrue(trailingPercent is DesktopResult.Failure)
+        assertTrue((trailingPercent as DesktopResult.Failure).error is DesktopError.UserActionable)
+
+        val withFragmentAndPlus = DesktopLaunchContract.parseLaunchUri(
+            "artemisdesktop://launch?host=100.64.1.12&app=Notepad++%20IDE&mode=desktop#section-1"
+        )
+        assertTrue(withFragmentAndPlus is DesktopResult.Success)
+        val req = (withFragmentAndPlus as DesktopResult.Success).value
+        assertEquals("100.64.1.12", req.hostIdentifier)
+        assertEquals("Notepad++ IDE", req.appIdentifier)
+        assertEquals(LaunchModeHint.DESKTOP, req.modeHint)
+    }
+
+    @Test
     fun `input device classifier prioritizes touchpad, mouse, keyboard, and gamepad bitmasks`() {
         assertEquals(
             ActiveInputSource.TRACKPAD,
