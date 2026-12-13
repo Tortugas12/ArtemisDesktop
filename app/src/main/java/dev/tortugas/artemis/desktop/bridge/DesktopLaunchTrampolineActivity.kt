@@ -110,15 +110,17 @@ class DesktopLaunchTrampolineActivity : Activity() {
                     appUuid = nvApp.appUUID?.takeIf { it.isNotBlank() }
                 )
                 val resolvedMode = prefs.resolveInputMode(entry, req.modeHint)
-                val resolvedWindow = req.windowMode ?: prefs.windowMode
-                val withVd = req.useVirtualDisplay ?: prefs.useVirtualDisplay
+                val resolvedWindow = prefs.resolveWindowMode(entry, req.windowMode)
+                val withVd = prefs.resolveVirtualDisplay(entry, req.useVirtualDisplay)
+                val hasOneShotOverrides = req.width != null || req.height != null || req.fps != null
 
                 withContext(Dispatchers.Main) {
                     DesktopPrefsRepository.syncToLegacyPrefs(
                         this@DesktopLaunchTrampolineActivity,
                         prefs,
                         inputMode = resolvedMode,
-                        windowMode = resolvedWindow
+                        windowMode = resolvedWindow,
+                        fpsOverride = req.fps
                     )
                     if (req.width != null && req.height != null) {
                         DesktopPrefsRepository.saveWindowResolutionForNextLaunch(
@@ -138,6 +140,9 @@ class DesktopLaunchTrampolineActivity : Activity() {
                     startIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startIntent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, resolvedMode.name)
                     startIntent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, resolvedWindow.name)
+                    if (hasOneShotOverrides) {
+                        startIntent.putExtra(DesktopSessionHost.EXTRA_HAS_ONE_SHOT_OVERRIDES, true)
+                    }
                     req.returnPackage?.let {
                         startIntent.putExtra(DesktopSessionHost.EXTRA_RETURN_PACKAGE, it)
                     }

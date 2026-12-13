@@ -24,20 +24,30 @@ public class KeyboardAccessibilityService extends AccessibilityService {
         int action = event.getAction();
         int keyCode = event.getKeyCode();
 //        Toast.makeText(getApplicationContext(),"scancode:"+event.getScanCode()+",code:"+event.getKeyCode(),Toast.LENGTH_LONG).show();
-        if (Game.instance != null
-                && Game.instance.connected
-                && Game.instance.hasWindowFocus()
+        Game game = Game.instance;
+        if (game != null
+                && game.connected
+                && game.hasWindowFocus()
                 && !BLACKLIST_KEYS.contains(keyCode)) {
+            KeyEvent dispatchEvent = event;
+            if (event.getScanCode() == 1 && keyCode != KeyEvent.KEYCODE_ESCAPE) {
+                dispatchEvent = new KeyEvent(
+                        event.getDownTime(),
+                        event.getEventTime(),
+                        action,
+                        KeyEvent.KEYCODE_ESCAPE,
+                        event.getRepeatCount(),
+                        event.getMetaState(),
+                        event.getDeviceId(),
+                        event.getScanCode(),
+                        event.getFlags(),
+                        event.getSource()
+                );
+            }
             if (action == KeyEvent.ACTION_DOWN) {
-                if (event.getScanCode() == 1) {
-                    return Game.instance.handleKeyDown(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE));
-                }
-                return Game.instance.handleKeyDown(event);
+                return game.handleKeyDown(dispatchEvent);
             } else if (action == KeyEvent.ACTION_UP) {
-                if (event.getScanCode() == 1) {
-                    return Game.instance.handleKeyUp(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE));
-                }
-                return Game.instance.handleKeyUp(event);
+                return game.handleKeyUp(dispatchEvent);
             }
         }
 

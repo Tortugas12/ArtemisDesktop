@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
@@ -91,7 +93,11 @@ fun LaunchInspectorPanel(
 
         val accent = if (draftInput == InputMode.DESKTOP_ABSOLUTE) NocturneColors.AccentDesktop else NocturneColors.AccentGaming
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Launch Inspector", style = MaterialTheme.typography.labelMedium, color = NocturneColors.TextMuted)
             Text(
                 selectedApp.name,
@@ -192,10 +198,9 @@ fun LaunchInspectorPanel(
                 },
                 colors = CheckboxDefaults.colors(checkedColor = accent)
             )
-            Text("Save as default for this app", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextPrimary)
+                Text("Save as default for this app", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextPrimary)
+            }
         }
-
-        Spacer(modifier = Modifier.weight(1f))
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val primaryText = if (selectedAppIsRunning) "Resume ${selectedApp.name}" else "Launch ${selectedApp.name}"

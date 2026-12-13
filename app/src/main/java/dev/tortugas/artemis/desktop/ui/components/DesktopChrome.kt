@@ -107,7 +107,8 @@ fun PosterAppCard(
     onSelect: () -> Unit,
     onLaunchDefault: () -> Unit,
     modifier: Modifier = Modifier,
-    onCycleMode: () -> Unit = {}
+    onCycleMode: () -> Unit = {},
+    onInspect: () -> Unit = onSelect
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -140,8 +141,8 @@ fun PosterAppCard(
                     }
                 } else false
             }
-            .onSecondaryClick(onSelect)
-            .combinedClickable(onClick = onSelect, onDoubleClick = onLaunchDefault)
+            .onSecondaryClick(onInspect)
+            .combinedClickable(onClick = onSelect, onDoubleClick = onLaunchDefault, onLongClick = onInspect)
             .padding(18.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {

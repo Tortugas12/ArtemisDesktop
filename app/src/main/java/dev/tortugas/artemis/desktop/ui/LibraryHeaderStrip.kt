@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,12 +84,26 @@ fun LibraryHeroStrip(
     val runningApp = apps.firstOrNull { it.isRunning || it.appId == selectedHost.runningAppId }
     if (desktopApp == null && runningApp == null) return
 
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        desktopApp?.let { app ->
-            HeroCard("Remote Desktop", "${selectedHost.name} • Desktop Mode & Clipboard Sync", NocturneColors.AccentDesktop, "Open Desktop", { onLaunchRemoteDesktop(app) }, modifier = Modifier.weight(1f))
-        }
-        runningApp?.let { app ->
-            HeroCard("Continue ${app.name}", "Active stream on ${selectedHost.name}", NocturneColors.AccentGaming, "Resume", { onResumeRunning(app) }, Modifier.weight(1f), "Quit", onQuitRunning)
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < 560.dp
+        if (stacked) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                desktopApp?.let { app ->
+                    HeroCard("Remote Desktop", "${selectedHost.name} • Desktop Mode & Clipboard Sync", NocturneColors.AccentDesktop, "Open Desktop", { onLaunchRemoteDesktop(app) }, modifier = Modifier.fillMaxWidth())
+                }
+                runningApp?.let { app ->
+                    HeroCard("Continue ${app.name}", "Active stream on ${selectedHost.name}", NocturneColors.AccentGaming, "Resume", { onResumeRunning(app) }, Modifier.fillMaxWidth(), "Quit", onQuitRunning)
+                }
+            }
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                desktopApp?.let { app ->
+                    HeroCard("Remote Desktop", "${selectedHost.name} • Desktop Mode & Clipboard Sync", NocturneColors.AccentDesktop, "Open Desktop", { onLaunchRemoteDesktop(app) }, modifier = Modifier.weight(1f))
+                }
+                runningApp?.let { app ->
+                    HeroCard("Continue ${app.name}", "Active stream on ${selectedHost.name}", NocturneColors.AccentGaming, "Resume", { onResumeRunning(app) }, Modifier.weight(1f), "Quit", onQuitRunning)
+                }
+            }
         }
     }
 }

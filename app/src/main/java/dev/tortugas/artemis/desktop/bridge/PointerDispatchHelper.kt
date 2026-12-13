@@ -18,12 +18,16 @@ internal class PointerDispatchHelper {
     private val desktopScrollTracker = DesktopScrollTracker()
     private val scrollAccumulator = HighResScrollAccumulator()
     private var lastButtonState = 0
+    private var moveRemX = 0f
+    private var moveRemY = 0f
 
     fun reset() {
         touchpadTracker.reset()
         desktopScrollTracker.reset()
         scrollAccumulator.reset()
         lastButtonState = 0
+        moveRemX = 0f
+        moveRemY = 0f
     }
 
     fun resetDesktopScroll() {
@@ -64,6 +68,10 @@ internal class PointerDispatchHelper {
     }
 
     fun dispatchCaptured(connection: NvConnection, event: MotionEvent, prefs: DesktopPreferences, displayDensity: Float) {
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
+            dispatchScrollAxes(connection, event)
+            return
+        }
         val effectiveSensitivity = PointerScaler.scaleRelativeDelta(1f, displayDensity, prefs.trackpadSensitivity)
         val isTouchpad = InputDeviceClassifier.isTouchpadSource(event.source) ||
             (event.source and InputDevice.SOURCE_CLASS_POSITION) != 0
@@ -90,15 +98,29 @@ internal class PointerDispatchHelper {
                 }
                 TouchpadAction.None -> Unit
             }
-        } else if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
-            dispatchScrollAxes(connection, event)
-            return
         } else {
-            val relX = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X).let { if (it != 0f) it else event.x }
-            val relY = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).let { if (it != 0f) it else event.y }
-            val dx = (relX * effectiveSensitivity).toInt().toShort()
-            val dy = (relY * effectiveSensitivity).toInt().toShort()
-            if (dx.toInt() != 0 || dy.toInt() != 0) connection.sendMouseMove(dx, dy)
+            var relX = 0f
+            var relY = 0f
+            for (i in 0 until event.historySize) {
+                val hx = event.getHistoricalAxisValue(MotionEvent.AXIS_RELATIVE_X, 0, i)
+                val hy = event.getHistoricalAxisValue(MotionEvent.AXIS_RELATIVE_Y, 0, i)
+                relX += if (hx != 0f) hx else event.getHistoricalX(0, i)
+                relY += if (hy != 0f) hy else event.getHistoricalY(0, i)
+            }
+            relX += event.getAxisValue(MotionEvent.AXIS_RELATIVE_X).let { if (it != 0f) it else event.x }
+            relY += event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).let { if (it != 0f) it else event.y }
+            moveRemX += relX * effectiveSensitivity
+            moveRemY += relY * effectiveSensitivity
+            val dx = moveRemX.toInt()
+            val dy = moveRemY.toInt()
+            moveRemX -= dx
+            moveRemY -= dy
+            if (dx != 0 || dy != 0) {
+                connection.sendMouseMove(
+                    dx.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort(),
+                    dy.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                )
+            }
         }
         dispatchButtons(connection, event.buttonState)
     }

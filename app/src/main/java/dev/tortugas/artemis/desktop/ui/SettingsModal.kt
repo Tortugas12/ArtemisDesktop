@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +30,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.ui.theme.NocturneColors
@@ -59,11 +69,20 @@ fun SettingsModal(
         savedPulse = false
     }
 
-    ModalScrim(onDismiss = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true, dismissOnBackPress = true)
+    ) {
         Column(
             modifier = Modifier
-                .width(780.dp)
-                .height(560.dp)
+                .padding(24.dp)
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 780.dp)
+                .heightIn(max = 560.dp)
+                .imePadding()
+                .onPreviewKeyEvent {
+                    if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) { onDismiss(); true } else false
+                }
                 .nocturneGlass(RoundedCornerShape(18.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -96,7 +115,7 @@ fun SettingsModal(
 
             Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(
-                    modifier = Modifier.width(220.dp).fillMaxHeight(),
+                    modifier = Modifier.width(220.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     SettingsTab.entries.forEach { tab ->

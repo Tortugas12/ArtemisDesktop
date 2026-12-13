@@ -273,6 +273,7 @@ class DesktopBridgeTests {
 
         bridge.selectHost("host-1")
         bridge.refreshSelectedHostState()
+        advanceUntilIdle()
         Mockito.verify(mockBinder, Mockito.times(1)).invalidateStateForComputer("host-1")
 
         val app = AppEntry(appId = 101, name = "Desktop", hostUuid = "host-1")
@@ -460,6 +461,7 @@ class DesktopBridgeTests {
 
         bridge.selectHost("host-1")
         bridge.refreshSelectedHostState()
+        advanceUntilIdle()
         Mockito.verify(mockBinder, Mockito.times(1)).invalidateStateForComputer("host-1")
 
         bridge.stopAndUnbind()
@@ -719,5 +721,105 @@ class DesktopBridgeTests {
             windowHeight = 1000
         )
         assertEquals(2400 to 1000, expanded.width to expanded.height)
+    }
+
+    @Test
+    fun `clipboard sha256 normalizes CRLF to LF for cross-platform echo prevention`() {
+        val windowsText = "line1\r\nline2\r\nline3"
+        val unixText = "line1\nline2\nline3"
+        assertEquals(ApolloClipboardBridge.sha256(unixText), ApolloClipboardBridge.sha256(windowsText))
+    }
+
+    @Test
+    fun `pointerDispatchHelper dispatchCaptured isolates SOURCE_TOUCHPAD ACTION_SCROLL before touchpad tracking`() {
+        val conn = Mockito.mock(NvConnection::class.java)
+        val helper = PointerDispatchHelper()
+        val prefs = DesktopPreferences(trackpadSensitivity = 1.0f)
+
+        val props = arrayOf(MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        })
+        val coords = arrayOf(MotionEvent.PointerCoords().apply {
+            x = 200f
+            y = 300f
+            setAxisValue(MotionEvent.AXIS_VSCROLL, 1.0f)
+            setAxisValue(MotionEvent.AXIS_HSCROLL, -0.5f)
+        })
+        val touchpadScroll = MotionEvent.obtain(
+            0L, 10L, MotionEvent.ACTION_SCROLL, 1, props, coords,
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHPAD, 0
+        )
+        try {
+            helper.dispatchCaptured(conn, touchpadScroll, prefs, displayDensity = 1f)
+            Mockito.verify(conn, Mockito.never()).sendMouseMove(ArgumentMatchers.anyShort(), ArgumentMatchers.anyShort())
+            Mockito.verify(conn).sendMouseHighResScroll(120.toShort())
+            Mockito.verify(conn).sendMouseHighResHScroll((-60).toShort())
+            Mockito.verifyNoMoreInteractions(conn)
+        } finally {
+            touchpadScroll.recycle()
+        }
+    }
+
+    @Test
+    fun `pointerDispatchHelper dispatchCaptured accumulates sub-pixel relative mouse deltas across events`() {
+        val conn = Mockito.mock(NvConnection::class.java)
+        val helper = PointerDispatchHelper()
+        val prefs = DesktopPreferences(trackpadSensitivity = 1.0f)
+
+        val props = arrayOf(MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = MotionEvent.TOOL_TYPE_MOUSE
+        })
+        val coords1 = arrayOf(MotionEvent.PointerCoords().apply {
+            setAxisValue(MotionEvent.AXIS_RELATIVE_X, 0.6f)
+            setAxisValue(MotionEvent.AXIS_RELATIVE_Y, 0.6f)
+        })
+        val coords2 = arrayOf(MotionEvent.PointerCoords().apply {
+            setAxisValue(MotionEvent.AXIS_RELATIVE_X, 0.6f)
+            setAxisValue(MotionEvent.AXIS_RELATIVE_Y, 0.6f)
+        })
+        val move1 = MotionEvent.obtain(
+            0L, 10L, MotionEvent.ACTION_MOVE, 1, props, coords1,
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE_RELATIVE, 0
+        )
+        val move2 = MotionEvent.obtain(
+            0L, 20L, MotionEvent.ACTION_MOVE, 1, props, coords2,
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE_RELATIVE, 0
+        )
+        try {
+            // First 0.6f delta stays in remainder (0 emitted)
+            helper.dispatchCaptured(conn, move1, prefs, displayDensity = 1f)
+            Mockito.verify(conn, Mockito.never()).sendMouseMove(ArgumentMatchers.anyShort(), ArgumentMatchers.anyShort())
+
+            // Second 0.6f delta carries to 1.2f -> emits (1, 1), leaves 0.2f remainder
+            helper.dispatchCaptured(conn, move2, prefs, displayDensity = 1f)
+            Mockito.verify(conn, Mockito.times(1)).sendMouseMove(1.toShort(), 1.toShort())
+        } finally {
+            move1.recycle()
+            move2.recycle()
+        }
+    }
+
+    @Test
+    fun `syncToLegacyPrefs disables legacy smart clipboard sync and honors windowMode and fpsOverride`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val prefs = DesktopPreferences(
+            windowMode = WindowMode.WINDOWED,
+            preferredRefreshRate = 60,
+            clipboardSyncEnabled = true
+        )
+
+        DesktopPrefsRepository.syncToLegacyPrefs(
+            context,
+            prefs,
+            windowMode = WindowMode.BORDERLESS_FULLSCREEN,
+            fpsOverride = 120
+        )
+        val legacy = PreferenceManager.getDefaultSharedPreferences(context)
+        assertFalse(legacy.getBoolean("checkbox_smart_clipboard_sync", true))
+        assertTrue(legacy.getBoolean("checkbox_full_screen", false))
+        assertEquals("120", legacy.getString("list_fps", null))
+        assertTrue(legacy.getBoolean("checkbox_unlock_fps", false))
     }
 }

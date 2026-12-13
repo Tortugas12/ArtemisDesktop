@@ -10,10 +10,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -28,7 +33,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.limelight.nvstream.http.PairingManager
 import dev.tortugas.artemis.desktop.domain.DesktopError
 import dev.tortugas.artemis.desktop.domain.HostSummary
@@ -44,12 +56,23 @@ fun AddHostDialog(
     onDismiss: () -> Unit
 ) {
     var address by remember { mutableStateOf("") }
-    ModalScrim(onDismiss = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true, dismissOnBackPress = true)
+    ) {
         Column(
             modifier = Modifier
-                .width(460.dp)
+                .padding(24.dp)
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 460.dp)
+                .heightIn(max = 560.dp)
+                .imePadding()
+                .onPreviewKeyEvent {
+                    if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) { onDismiss(); true } else false
+                }
                 .nocturneGlass(RoundedCornerShape(18.dp))
-                .padding(22.dp),
+                .padding(22.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             ModalHeader("Add Vibepollo / Apollo Host", onDismiss)
@@ -105,12 +128,23 @@ fun PairingDialog(
         }
     }
 
-    ModalScrim(onDismiss = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true, dismissOnBackPress = true)
+    ) {
         Column(
             modifier = Modifier
-                .width(460.dp)
+                .padding(24.dp)
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 460.dp)
+                .heightIn(max = 560.dp)
+                .imePadding()
+                .onPreviewKeyEvent {
+                    if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) { onDismiss(); true } else false
+                }
                 .nocturneGlass(RoundedCornerShape(18.dp))
-                .padding(22.dp),
+                .padding(22.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             ModalHeader("Pair with ${host.name}", onDismiss)
@@ -206,9 +240,7 @@ fun ModalScrim(onDismiss: () -> Unit, content: @Composable () -> Unit) {
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.Center
     ) {
-        Box(modifier = Modifier.clickable(enabled = false) {}) {
-            content()
-        }
+        content()
     }
 }
 

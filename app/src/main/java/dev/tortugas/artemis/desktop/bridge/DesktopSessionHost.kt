@@ -88,6 +88,10 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         if (!sessionRegistered) { sessionRegistered = true; DesktopSessionRegistry.onSessionAttached() }
         val prefs = prefsRepo.current; val isResizeReconnect = game.intent.getBooleanExtra(EXTRA_IS_RESIZE_RECONNECT, false)
         game.intent.removeExtra(EXTRA_IS_RESIZE_RECONNECT)
+        if (game.intent.getBooleanExtra(EXTRA_HAS_ONE_SHOT_OVERRIDES, false)) {
+            game.intent.removeExtra(EXTRA_HAS_ONE_SHOT_OVERRIDES)
+            DesktopPrefsRepository.syncToLegacyPrefs(game, prefs)
+        }
         val initialInputMode = parseEnumExtra(EXTRA_DESKTOP_MODE, InputMode.DESKTOP_ABSOLUTE)
         val initialWindowMode = parseEnumExtra(EXTRA_WINDOW_MODE, prefs.windowMode)
         val actuallyWindowed = game.isInMultiWindowMode; val actualInitialWindow = if (actuallyWindowed) WindowMode.WINDOWED else initialWindowMode
@@ -143,6 +147,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     fun onTouch(view: View, event: MotionEvent): Boolean = inputController?.handleTouch(view, event) ?: false
     fun onCapturedPointer(event: MotionEvent): Boolean = inputController?.handleCapturedPointer(event, prefsRepo.current) ?: false
     fun onKeyEvent(event: KeyEvent): Boolean = inputController?.handleKeyEvent(event, prefsRepo.current) ?: false
+    fun isOverlayOpen(): Boolean = _hudState.value.commandIslandVisible
 
     fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean) {
         val actual = if (isInMultiWindowMode) WindowMode.WINDOWED else WindowMode.BORDERLESS_FULLSCREEN
@@ -204,7 +209,10 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     }
 
     private fun setCommandIslandVisible(visible: Boolean, openQuick: Boolean) {
-        overlayView?.apply { isFocusable = visible; isFocusableInTouchMode = visible }
+        overlayView?.apply {
+            isFocusable = visible; isFocusableInTouchMode = visible
+            if (visible) post { requestFocus() }
+        }
         inputController?.onOverlayVisibilityChanged(visible, prefsRepo.current)
         _hudState.value = _hudState.value.copy(commandIslandVisible = visible, quickMenuVisible = visible && openQuick)
     }
@@ -295,7 +303,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     override fun onSendCtrlAltDel() = game.sendKeys(shortArrayOf(0xA2.toShort(), 0xA4.toShort(), 0x2E.toShort()))
     override fun onSendWinKey() = game.sendKeys(shortArrayOf(KeyboardTranslator.VK_LWIN.toShort()))
     override fun onSyncClipboardFromHost() = clipboardBridge.pullFromHost(httpConn) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = it) }
-    override fun onSyncClipboardToHost() = clipboardBridge.pushToHost(httpConn) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = it) }
+    override fun onSyncClipboardToHost() = clipboardBridge.pushToHost(httpConn, forcePush = true) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = it) }
     override fun onExecServerCommand(cmdId: Int) = game.sendExecServerCmd(cmdId)
     override fun onDisconnect(quitHostApp: Boolean) {
         game.disconnectForDesktop(quitHostApp)
@@ -317,5 +325,6 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         const val EXTRA_WINDOW_MODE = "dev.tortugas.artemis.desktop.EXTRA_WINDOW_MODE"
         const val EXTRA_RETURN_PACKAGE = "dev.tortugas.artemis.desktop.EXTRA_RETURN_PACKAGE"
         const val EXTRA_IS_RESIZE_RECONNECT = "dev.tortugas.artemis.desktop.EXTRA_IS_RESIZE_RECONNECT"
+        const val EXTRA_HAS_ONE_SHOT_OVERRIDES = "dev.tortugas.artemis.desktop.EXTRA_HAS_ONE_SHOT_OVERRIDES"
     }
 }

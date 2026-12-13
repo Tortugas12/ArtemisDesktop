@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,9 +64,13 @@ fun FloatingHostRail(
             }
         }
 
-        if (expanded) Text("HOSTS", style = MaterialTheme.typography.labelMedium, color = NocturneColors.TextMuted)
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (expanded) Text("HOSTS", style = MaterialTheme.typography.labelMedium, color = NocturneColors.TextMuted)
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             hosts.forEach { host ->
                 val selected = host.uuid == selectedHostUuid
                 val statusColor = when (host.connectionState) {
@@ -116,11 +122,12 @@ fun FloatingHostRail(
             }
         }
 
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            RailNavItem(DesktopIcons.Library, "Library", selected = true, expanded = expanded, onClick = {})
-            RailNavItem(DesktopIcons.Settings, "Settings", selected = false, expanded = expanded, onClick = onOpenSettings)
-            RailNavItem(DesktopIcons.Diagnostics, "Diagnostics", selected = false, expanded = expanded, onClick = onOpenDiagnostics)
-            RailNavItem(DesktopIcons.Logs, "Logs", selected = false, expanded = expanded, onClick = onOpenLogs)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                RailNavItem(DesktopIcons.Library, "Library", selected = true, expanded = expanded, onClick = {})
+                RailNavItem(DesktopIcons.Settings, "Settings", selected = false, expanded = expanded, onClick = onOpenSettings)
+                RailNavItem(DesktopIcons.Diagnostics, "Diagnostics", selected = false, expanded = expanded, onClick = onOpenDiagnostics)
+                RailNavItem(DesktopIcons.Logs, "Logs", selected = false, expanded = expanded, onClick = onOpenLogs)
+            }
         }
     }
 }

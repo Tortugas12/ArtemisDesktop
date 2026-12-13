@@ -142,7 +142,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         OnSystemUiVisibilityChangeListener, GameGestures, StreamContainer.InputCallbacks,
         ExternalControllerView.InputCallbacks,
         PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener {
-    public static Game instance;
+    public static volatile Game instance;
 
     private int lastButtonState = 0;
 
@@ -1719,10 +1719,32 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     @Override
+    protected void onNewIntent(Intent newIntent) {
+        super.onNewIntent(newIntent);
+        if (desktopSessionHost != null && newIntent != null) {
+            Intent cur = getIntent();
+            int curApp = cur != null ? cur.getIntExtra(EXTRA_APP_ID, StreamConfiguration.INVALID_APP_ID) : StreamConfiguration.INVALID_APP_ID;
+            int newApp = newIntent.getIntExtra(EXTRA_APP_ID, StreamConfiguration.INVALID_APP_ID);
+            String curUuid = cur != null ? cur.getStringExtra(EXTRA_PC_UUID) : null;
+            String curMode = cur != null ? cur.getStringExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE) : null;
+            if (curApp != newApp || !java.util.Objects.equals(curUuid, newIntent.getStringExtra(EXTRA_PC_UUID))
+                    || !java.util.Objects.equals(curMode, newIntent.getStringExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE))) {
+                setIntent(newIntent);
+                reconnectForDesktopResize();
+            }
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
 
-        instance = null;
+        if (instance == this) {
+            instance = null;
+        }
+        if (conn != null) {
+            stopConnection();
+        }
         timerHandler.removeCallbacksAndMessages(null);
 
         if (prefConfig.enableFullExDisplay) handleDisplayRemoved();
@@ -1797,6 +1819,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         if(keyBoardLayoutController!=null){
             keyBoardLayoutController.hide();
+        }
+
+        if (desktopSessionHost != null && !isFinishing() && !reconnectingForDesktopResize && !isChangingConfigurations()) {
+            return;
         }
 
         if (conn != null) {
@@ -2080,6 +2106,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             if (handledByDesktop || !ControllerHandler.isGameControllerDevice(event.getDevice())) {
                 return handledByDesktop;
             }
+            if (desktopSessionHost.isOverlayOpen() && isDesktopOverlayNavKey(event.getKeyCode())) {
+                return false;
+            }
         }
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
@@ -2176,6 +2205,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             boolean handledByDesktop = desktopSessionHost.onKeyEvent(event);
             if (handledByDesktop || !ControllerHandler.isGameControllerDevice(event.getDevice())) {
                 return handledByDesktop;
+            }
+            if (desktopSessionHost.isOverlayOpen() && isDesktopOverlayNavKey(event.getKeyCode())) {
+                return false;
             }
         }
         // Pass-through virtual navigation keys
@@ -2290,6 +2322,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     public boolean handleFocusChange(boolean hasFocus) {
+        if (desktopSessionHost != null) {
+            return false;
+        }
         if (connected && prefConfig.smartClipboardSync) {
             if (hasFocus) {
                 return sendClipboard(false);
@@ -3991,6 +4026,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         else if ((visibility & View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0) {
             hideSystemUi(2000);
         }
+    }
+
+    private static boolean isDesktopOverlayNavKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A
+                || keyCode == KeyEvent.KEYCODE_BUTTON_B;
     }
 
     public void disconnectForDesktop(boolean quitHostApp) { quitOnStop = quitHostApp; finish(); }

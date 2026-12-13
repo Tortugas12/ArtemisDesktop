@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,6 +36,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -62,13 +71,30 @@ fun DiagnosticsModal(
     val context = LocalContext.current
     val displayProbe = remember { DesktopWindowController.detectBestDisplayMode(context) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true, dismissOnBackPress = true)
+    ) {
         Column(
-            modifier = Modifier.width(640.dp).nocturneGlass(RoundedCornerShape(20.dp)).padding(22.dp),
+            modifier = Modifier
+                .padding(24.dp)
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 640.dp)
+                .heightIn(max = 560.dp)
+                .imePadding()
+                .onPreviewKeyEvent {
+                    if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) { onDismiss(); true } else false
+                }
+                .nocturneGlass(RoundedCornerShape(20.dp))
+                .padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ModalTitleBar("Session & System Diagnostics", onDismiss)
-            DiagSection("Active Host") {
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                DiagSection("Active Host") {
                 DiagRow("Host Name", selectedHost?.name ?: "None selected")
                 DiagRow("Address", selectedHost?.address?.ifBlank { "Pending" } ?: "—")
                 DiagRow("HTTPS Port", selectedHost?.httpsPort?.toString() ?: "—")
@@ -109,6 +135,7 @@ fun DiagnosticsModal(
                     }
                 )
             }
+            }
         }
     }
 }
@@ -120,9 +147,22 @@ fun LogsModal(onDismiss: () -> Unit) {
     var copiedNotice by remember { mutableStateOf(false) }
     val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true, dismissOnBackPress = true)
+    ) {
         Column(
-            modifier = Modifier.width(760.dp).height(520.dp).nocturneGlass(RoundedCornerShape(20.dp)).padding(22.dp),
+            modifier = Modifier
+                .padding(24.dp)
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 760.dp)
+                .heightIn(max = 520.dp)
+                .imePadding()
+                .onPreviewKeyEvent {
+                    if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) { onDismiss(); true } else false
+                }
+                .nocturneGlass(RoundedCornerShape(20.dp))
+                .padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

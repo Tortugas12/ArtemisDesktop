@@ -130,8 +130,10 @@ class ComputerServiceBridge(
     fun refreshSelectedHostState() {
         val uuid = _state.value.selectedHostUuid ?: return
         val cmBinder = binder ?: return
-        cmBinder.invalidateStateForComputer(uuid)
-        refreshApps(uuid)
+        scope.launch(ioDispatcher) {
+            cmBinder.invalidateStateForComputer(uuid)
+            withContext(mainDispatcher) { refreshApps(uuid) }
+        }
     }
 
     fun startPolling() {

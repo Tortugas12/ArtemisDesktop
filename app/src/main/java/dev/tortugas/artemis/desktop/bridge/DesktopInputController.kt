@@ -40,6 +40,7 @@ class DesktopInputController(
     private var hasWindowFocus = game.hasWindowFocus()
     private var startPressed = false
     private var selectPressed = false
+    private var consumedShortcutKeyCode: Int = KeyEvent.KEYCODE_UNKNOWN
 
     var inputMode: InputMode = InputMode.DESKTOP_ABSOLUTE; private set
     var isGrabbed: Boolean = false; private set
@@ -70,13 +71,21 @@ class DesktopInputController(
 
     fun onOverlayVisibilityChanged(visible: Boolean, prefs: DesktopPreferences) {
         overlayOpen = visible
+        if (visible) {
+            conn?.let(::flushHostModifiers)
+            startPressed = false; selectPressed = false
+        }
         updateCaptureAndCursor(prefs)
     }
 
     fun onWindowFocusChanged(hasFocus: Boolean, prefs: DesktopPreferences) {
         hasWindowFocus = hasFocus
         if (hasFocus) updateCaptureAndCursor(prefs)
-        else { pointerHelper.reset(); onCaptureStateChanged(false) }
+        else {
+            pointerHelper.reset(); conn?.let(::flushHostModifiers)
+            startPressed = false; selectPressed = false; consumedShortcutKeyCode = KeyEvent.KEYCODE_UNKNOWN
+            onCaptureStateChanged(false)
+        }
     }
 
     private fun updateCaptureAndCursor(prefs: DesktopPreferences) {
@@ -205,11 +214,15 @@ class DesktopInputController(
     fun handleKeyEvent(event: KeyEvent, prefs: DesktopPreferences): Boolean {
         hardwareMonitor.reportInputEvent(event)
         if (ControllerHandler.isGameControllerDevice(event.device)) {
-            onGamepadActivity(); checkGamepadStartSelectCombo(event); return false
+            onGamepadActivity(); return checkGamepadStartSelectCombo(event)
         }
         val isDown = event.action == KeyEvent.ACTION_DOWN
+        if (!isDown && consumedShortcutKeyCode != KeyEvent.KEYCODE_UNKNOWN && event.keyCode == consumedShortcutKeyCode) {
+            consumedShortcutKeyCode = KeyEvent.KEYCODE_UNKNOWN; return true
+        }
         val mods = ModifierState(event.isCtrlPressed, event.isAltPressed, event.isShiftPressed)
         ShortcutChordDetector.detect(isDown, event.repeatCount, event.keyCode, mods)?.let { action ->
+            consumedShortcutKeyCode = event.keyCode
             conn?.let(::flushHostModifiers)
             onShortcutAction(action)
             return true
@@ -250,13 +263,17 @@ class DesktopInputController(
         return true
     }
 
-    private fun checkGamepadStartSelectCombo(event: KeyEvent) {
+    private fun checkGamepadStartSelectCombo(event: KeyEvent): Boolean {
         val down = event.action == KeyEvent.ACTION_DOWN
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_START -> startPressed = down
             KeyEvent.KEYCODE_BUTTON_SELECT -> selectPressed = down
         }
-        if (down && event.repeatCount == 0 && startPressed && selectPressed) onShortcutAction(DesktopShortcutAction.OPEN_QUICK_MENU)
+        if (down && event.repeatCount == 0 && startPressed && selectPressed) {
+            onShortcutAction(DesktopShortcutAction.OPEN_QUICK_MENU)
+            return true
+        }
+        return false
     }
 
     private fun buildPacketModifiers(event: KeyEvent): Byte {

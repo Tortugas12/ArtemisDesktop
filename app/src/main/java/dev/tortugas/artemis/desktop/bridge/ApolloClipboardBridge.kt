@@ -21,9 +21,6 @@ class ApolloClipboardBridge(
     @Volatile
     private var lastSyncedSha256: String? = null
 
-    @Volatile
-    private var lastSyncTimestampMs: Long = 0L
-
     fun onWindowFocusGained(
         httpConn: NvHTTP?,
         enabled: Boolean,
@@ -32,11 +29,10 @@ class ApolloClipboardBridge(
         if (!enabled || httpConn == null || clipboardManager == null) return
         val localText = readLocalText() ?: return
         val hash = sha256(localText)
-        val elapsed = System.currentTimeMillis() - lastSyncTimestampMs
-        if (hash == lastSyncedSha256 && elapsed < ECHO_GUARD_MS) {
+        if (hash == lastSyncedSha256) {
             return
         }
-        pushToHost(httpConn, localText, hash, onStatus)
+        pushToHost(httpConn, localText, hash, forcePush = false, onStatus = onStatus)
     }
 
     fun onWindowFocusLost(
@@ -61,7 +57,6 @@ class ApolloClipboardBridge(
                     val hash = sha256(remoteText)
                     if (hash != lastSyncedSha256) {
                         lastSyncedSha256 = hash
-                        lastSyncTimestampMs = System.currentTimeMillis()
                         withContext(Dispatchers.Main) {
                             writeLocalText(remoteText)
                             onStatus("Synced clipboard from host")
@@ -82,18 +77,19 @@ class ApolloClipboardBridge(
         httpConn: NvHTTP?,
         explicitText: String? = null,
         explicitHash: String? = null,
+        forcePush: Boolean = false,
         onStatus: (String) -> Unit
     ) {
         if (httpConn == null) return
-        val text = explicitText ?: readLocalText() ?: return
+        val text = explicitText ?: readLocalText(allowRemoteMarker = forcePush) ?: return
         val hash = explicitHash ?: sha256(text)
+        if (!forcePush && hash == lastSyncedSha256) return
         if (!syncInFlight.compareAndSet(false, true)) return
         scope.launch(Dispatchers.IO) {
             try {
                 val ok = httpConn.sendClipboard(text)
                 if (ok) {
                     lastSyncedSha256 = hash
-                    lastSyncTimestampMs = System.currentTimeMillis()
                     withContext(Dispatchers.Main) {
                         onStatus("Clipboard sent to host")
                     }
@@ -108,11 +104,11 @@ class ApolloClipboardBridge(
         }
     }
 
-    private fun readLocalText(): String? {
+    private fun readLocalText(allowRemoteMarker: Boolean = false): String? {
         val manager = clipboardManager ?: return null
         if (!manager.hasPrimaryClip()) return null
         val desc = manager.primaryClipDescription
-        if (desc?.extras?.getBoolean(REMOTE_MARKER) == true) {
+        if (!allowRemoteMarker && desc?.extras?.getBoolean(REMOTE_MARKER) == true) {
             return null
         }
         val clip = manager.primaryClip ?: return null
@@ -132,10 +128,10 @@ class ApolloClipboardBridge(
     companion object {
         private const val CLIP_LABEL = "ArtemisDesktopClipboard"
         private const val REMOTE_MARKER = "dev.tortugas.artemis.desktop.REMOTE_CLIP"
-        private const val ECHO_GUARD_MS = 10_000L
 
         fun sha256(text: String): String {
-            val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+            val normalized = text.replace("\r\n", "\n")
+            val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray(Charsets.UTF_8))
             return digest.joinToString("") { "%02x".format(it) }
         }
     }

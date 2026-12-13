@@ -27,6 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.DesktopOverlayCallbacks
 import dev.tortugas.artemis.desktop.domain.AspectRatioMode
@@ -48,7 +53,20 @@ fun SessionOverlayRoot(
 ) {
     val hud by hudFlow.collectAsState()
     ArtemisDesktopTheme {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent {
+                    if (hud.commandIslandVisible && it.type == KeyEventType.KeyDown &&
+                        (it.key == Key.Escape || it.key == Key.ButtonB)
+                    ) {
+                        callbacks.onDismissCommandIsland()
+                        true
+                    } else {
+                        false
+                    }
+                }
+        ) {
             AnimatedVisibility(
                 visible = hud.commandIslandVisible,
                 enter = slideInVertically { -it } + fadeIn(),

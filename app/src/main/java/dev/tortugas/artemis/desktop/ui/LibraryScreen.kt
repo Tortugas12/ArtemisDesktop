@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -21,7 +23,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
 import dev.tortugas.artemis.desktop.bridge.DesktopLibraryState
 import dev.tortugas.artemis.desktop.domain.ActiveInputSource
@@ -70,6 +79,7 @@ fun LibraryScreen(
     val gamepadActive = devicesState.activeSource == ActiveInputSource.GAMEPAD
     var railExpandedManual by remember { mutableStateOf(true) }
     var selectedAppKey by remember(selectedHost?.uuid) { mutableStateOf<String?>(null) }
+    var compactInspectorApp by remember(selectedHost?.uuid) { mutableStateOf<AppEntry?>(null) }
 
     val isAppRunning: (AppEntry) -> Boolean = { app ->
         app.isRunning || (selectedHost != null && selectedHost.runningAppId != 0 && app.appId == selectedHost.runningAppId)
@@ -81,9 +91,8 @@ fun LibraryScreen(
         ?: allApps.firstOrNull()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val railExpanded = railExpandedManual && maxWidth >= 860.dp && !gamepadActive
         val showInspector = maxWidth >= 960.dp
-        val gridColumns = when { maxWidth >= 1000.dp -> 3; maxWidth >= 680.dp -> 2; else -> 1 }
+        val railExpanded = railExpandedManual && maxWidth >= 860.dp && !gamepadActive && !(showInspector && maxWidth < 1200.dp)
         AmbientHeroBackdrop(modifier = Modifier.fillMaxSize())
 
         Row(modifier = Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -113,7 +122,7 @@ fun LibraryScreen(
                     filteredApps.isEmpty() -> DesktopEmptyState("No Matching Apps", "Adjust search or refresh apps from ${selectedHost.name}.", "Refresh Apps", { onRefreshHost(selectedHost) }, Modifier.fillMaxWidth())
                     else -> {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(gridColumns),
+                            columns = GridCells.Adaptive(minSize = 210.dp),
                             contentPadding = PaddingValues(bottom = if (gamepadActive) 56.dp else 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -135,7 +144,11 @@ fun LibraryScreen(
                                         selectedAppKey = key
                                         onLaunchApp(app, LaunchModeHint.AUTO, null, null)
                                     },
-                                    onCycleMode = { onCycleAppMode(app) }
+                                    onCycleMode = { onCycleAppMode(app) },
+                                    onInspect = {
+                                        selectedAppKey = key
+                                        if (!showInspector) compactInspectorApp = app
+                                    }
                                 )
                             }
                         }
@@ -162,5 +175,38 @@ fun LibraryScreen(
             }
         }
         GamepadGlyphBar(visible = gamepadActive, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+        if (!showInspector) {
+            compactInspectorApp?.let { inspected ->
+                val freshApp = allApps.firstOrNull { it.hostUuid == inspected.hostUuid && it.appId == inspected.appId } ?: inspected
+                Dialog(
+                    onDismissRequest = { compactInspectorApp = null },
+                    properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true, dismissOnBackPress = true)
+                ) {
+                    LaunchInspectorPanel(
+                        selectedApp = freshApp,
+                        selectedHost = selectedHost,
+                        prefs = prefs,
+                        selectedAppIsRunning = isAppRunning(freshApp),
+                        anyAppRunningOnHost = activeRunningApp != null,
+                        isQuittingSession = libraryState.isQuittingSession,
+                        onLaunch = { app, mode, windowMode, vd ->
+                            compactInspectorApp = null
+                            val hint = if (mode == InputMode.DESKTOP_ABSOLUTE) LaunchModeHint.DESKTOP else LaunchModeHint.GAMING
+                            onLaunchApp(app, hint, windowMode, vd)
+                        },
+                        onSaveAppDefaults = onSaveAppDefaults,
+                        onQuitRunningApp = { selectedHost?.let(onQuitRunningApp) },
+                        modifier = Modifier
+                            .padding(24.dp)
+                            .fillMaxWidth(0.92f)
+                            .widthIn(max = 420.dp)
+                            .heightIn(max = 560.dp)
+                            .onPreviewKeyEvent {
+                                if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) { compactInspectorApp = null; true } else false
+                            }
+                    )
+                }
+            }
+        }
     }
 }

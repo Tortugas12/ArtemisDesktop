@@ -91,11 +91,12 @@ class DesktopPrefsRepository(private val appContext: Context) {
             prefs: DesktopPreferences,
             inputMode: InputMode = InputMode.DESKTOP_ABSOLUTE,
             windowMode: WindowMode = prefs.windowMode,
-            windowBounds: Pair<Int, Int>? = null
+            windowBounds: Pair<Int, Int>? = null,
+            fpsOverride: Int? = null
         ) {
             val legacy = PreferenceManager.getDefaultSharedPreferences(context)
             val computed = resolveTargetResolution(context, prefs, inputMode, windowMode, windowBounds)
-            val targetFps = resolveTargetRefreshRate(context, prefs.preferredRefreshRate)
+            val targetFps = fpsOverride ?: resolveTargetRefreshRate(context, prefs.preferredRefreshRate)
 
             val videoFormat = when (prefs.videoCodec) {
                 VideoCodecPref.AUTO -> "auto"
@@ -119,10 +120,10 @@ class DesktopPrefsRepository(private val appContext: Context) {
                 putBoolean("checkbox_use_virtual_display", prefs.useVirtualDisplay)
                 putString("list_video_scale_mode", "fit")
                 putString("list_audio_config", audioConfig)
-                putBoolean("checkbox_full_screen", prefs.windowMode != WindowMode.WINDOWED)
+                putBoolean("checkbox_full_screen", windowMode != WindowMode.WINDOWED)
                 putBoolean("checkbox_multi_controller", prefs.multiControllerEnabled)
                 putBoolean("checkbox_enable_rumble", prefs.gamepadRumbleEnabled)
-                putBoolean("checkbox_smart_clipboard_sync", prefs.clipboardSyncEnabled)
+                putBoolean("checkbox_smart_clipboard_sync", false)
                 putBoolean("checkbox_smart_clipboard_sync_toast", false)
                 putBoolean("checkbox_show_onscreen_controls", false)
                 putBoolean("checkbox_enable_floating_button", false)
