@@ -67,7 +67,7 @@ android {
 
             resValue "string",
                     "obtainium_app_url",
-                    "https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.limelight.noir%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FClassicOldSong%2Fmoonlight-android%22%2C%22author%22%3A%22ClassicOldSong%22%2C%22name%22%3A%22Artemis%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22nonRoot%5C%22%2C%5C%22matchGroutToUse%5C%22%3A%5C%22%241%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22v(.%2B)%5C%22%7D%22%7D"
+                    "https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.tortugas.artemis.desktop%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FTortugas12%2FArtemisDesktop%22%2C%22author%22%3A%22Tortugas12%22%2C%22name%22%3A%22Artemis%20Desktop%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22nonRoot%5C%22%2C%5C%22matchGroutToUse%5C%22%3A%5C%22%241%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22v(.%2B)%5C%22%7D%22%7D"
 
             dimension "root"
             buildConfigField "boolean", "ROOT_BUILD", "false"
@@ -121,7 +121,8 @@ android {
             resValue "string", "app_label_game", appName
 
             minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 
@@ -172,9 +173,6 @@ dependencies {
     implementation 'com.google.android.material:material:1.13.0'
     implementation 'com.github.ByteHamster:SearchPreference:v2.5.1'
     implementation 'com.github.PhilJay:MPAndroidChart:v3.1.0'
-    implementation 'com.google.ai.edge.litert:litert:1.4.0'
-    implementation 'com.google.ai.edge.litert:litert-gpu:1.4.0'
-    implementation 'org.opencv:opencv:4.12.0'
 
     // Unit test dependencies
     testImplementation 'junit:junit:4.13.2'

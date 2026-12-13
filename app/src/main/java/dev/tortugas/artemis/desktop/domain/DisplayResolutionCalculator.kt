@@ -92,8 +92,7 @@ object DisplayResolutionCalculator {
 
         // Gaming Mode and Vibepollo Native DPI always stream 1:1 unscaled pixels
         if (inputMode != InputMode.DESKTOP_ABSOLUTE || scalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) {
-            val outW = evenFloor(baseW).coerceIn(MIN_WIDTH, MAX_WIDTH)
-            val outH = evenFloor(baseH).coerceIn(MIN_HEIGHT, MAX_HEIGHT)
+            val (outW, outH) = enforceMinBounds(baseW, baseH, aspectRatio)
             return ComputedStreamResolution(
                 width = outW,
                 height = outH,
@@ -120,9 +119,10 @@ object DisplayResolutionCalculator {
             factor -= 1
         }
 
+        val (outW, outH) = enforceMinBounds(baseW, baseH, aspectRatio)
         return ComputedStreamResolution(
-            width = evenFloor(baseW).coerceIn(MIN_WIDTH, MAX_WIDTH),
-            height = evenFloor(baseH).coerceIn(MIN_HEIGHT, MAX_HEIGHT),
+            width = outW,
+            height = outH,
             appliedStrategy = DesktopScalingStrategy.INTEGER_SCALING,
             appliedIntegerScale = 1,
             aspectRatio = aspectRatio
@@ -180,5 +180,21 @@ object DisplayResolutionCalculator {
         return width to tierHeight
     }
 
+    private fun enforceMinBounds(w: Int, h: Int, aspectRatio: AspectRatioMode): Pair<Int, Int> {
+        val ratio = aspectRatio.ratio
+        if (ratio != null && (w < MIN_WIDTH || h < MIN_HEIGHT)) {
+            val scaledH = MIN_WIDTH / ratio
+            val (targetW, targetH) = if (scaledH >= MIN_HEIGHT) {
+                MIN_WIDTH.toDouble() to scaledH
+            } else {
+                (MIN_HEIGHT * ratio) to MIN_HEIGHT.toDouble()
+            }
+            return evenRound(targetW).coerceIn(MIN_WIDTH, MAX_WIDTH) to evenRound(targetH).coerceIn(MIN_HEIGHT, MAX_HEIGHT)
+        }
+        return evenFloor(w).coerceIn(MIN_WIDTH, MAX_WIDTH) to evenFloor(h).coerceIn(MIN_HEIGHT, MAX_HEIGHT)
+    }
+
     private fun evenFloor(value: Int): Int = value and 1.inv()
+
+    private fun evenRound(value: Double): Int = (value / 2.0).roundToInt() * 2
 }

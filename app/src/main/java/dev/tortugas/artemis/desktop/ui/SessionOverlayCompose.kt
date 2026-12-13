@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -32,6 +34,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.DesktopOverlayCallbacks
 import dev.tortugas.artemis.desktop.domain.AspectRatioMode
@@ -180,6 +183,7 @@ fun StatsHudOverlay(hud: SessionHudState) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuickCommandsPopover(hud: SessionHudState, callbacks: DesktopOverlayCallbacks) {
     Column(
@@ -233,8 +237,11 @@ fun QuickCommandsPopover(hud: SessionHudState, callbacks: DesktopOverlayCallback
             }
         }
         if (hud.serverCommands.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                hud.serverCommands.take(5).forEach { cmd ->
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                hud.serverCommands.forEach { cmd ->
                     IslandButton(cmd.name, DesktopIcons.Play, NocturneColors.AccentDesktop) {
                         cmd.id.toIntOrNull()?.let(callbacks::onExecServerCommand)
                     }
@@ -254,7 +261,7 @@ private fun IslandButton(label: String, icon: ImageVector?, tint: Color, onClick
             .clip(RoundedCornerShape(10.dp))
             .background(tint.copy(alpha = 0.14f))
             .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically

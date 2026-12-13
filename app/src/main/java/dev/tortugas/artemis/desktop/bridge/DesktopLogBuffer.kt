@@ -31,6 +31,7 @@ object DesktopLogBuffer {
         if (level != "INFO") return false
         if (message.startsWith("Starting parallel poll for ")) return true
         if (message.startsWith("Parallel poll for ") && !message.endsWith("returned address: null")) return true
+        if (message.contains("/applist?") && message.contains(" -> ")) return true
         return false
     }
 

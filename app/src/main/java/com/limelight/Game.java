@@ -171,7 +171,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     private ControllerHandler controllerHandler;
     private KeyboardTranslator keyboardTranslator;
-    private DesktopSessionHost desktopSessionHost;
+    private volatile DesktopSessionHost desktopSessionHost;
     private VirtualController virtualController;
 
     private KeyBoardController keyBoardController;
@@ -1685,6 +1685,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     };
 
     private void hideSystemUi(int delay) {
+        if (desktopSessionHost != null) return;
         Handler h = getWindow().getDecorView().getHandler();
         if (h != null) {
             h.removeCallbacks(hideSystemUi);
@@ -1711,7 +1712,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
         if (desktopSessionHost != null) {
             desktopSessionHost.onMultiWindowModeChanged(isInMultiWindowMode);
-            if (isInMultiWindowMode) return;
+            return;
         }
 
         // Correct the system UI visibility flags
@@ -1949,6 +1950,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     // Returns true if the key stroke was consumed
     private boolean handleSpecialKeys(int androidKeyCode, boolean down) {
+        if (desktopSessionHost != null) return false;
         int modifierMask = 0;
         int nonModifierKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 

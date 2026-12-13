@@ -848,4 +848,23 @@ class DesktopDomainTests {
         assertEquals(0, withWinInvalid.activeNativeDpiPercent(WindowMode.WINDOWED))
         assertEquals(150, withWinInvalid.activeNativeDpiPercent(WindowMode.EXCLUSIVE_FULLSCREEN))
     }
+
+    @Test
+    fun `displayResolutionCalculator preserves locked 32_9 aspect ratio when hitting 640x360 floor`() {
+        val out = DisplayResolutionCalculator.compute(
+            preset = DisplayPreset.MATCH_WINDOW_SIZE,
+            aspectRatio = AspectRatioMode.RATIO_32_9,
+            scalingStrategy = DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI,
+            integerScale = 1,
+            inputMode = InputMode.DESKTOP_ABSOLUTE,
+            panelWidth = 2880,
+            panelHeight = 1800,
+            windowWidth = 1000,
+            windowHeight = 700
+        )
+        assertEquals(1280 to 360, out.width to out.height)
+        assertEquals(0, out.width % 2)
+        assertEquals(0, out.height % 2)
+        assertEquals(32.0 / 9.0, out.width.toDouble() / out.height.toDouble(), 0.01)
+    }
 }

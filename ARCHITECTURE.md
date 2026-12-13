@@ -68,3 +68,9 @@ desktop/ui      (Jetpack Compose "Nocturne Glass & Ember" Studio Split-View, Dia
 * **Captured Scroll Priority & Sub-Pixel Pointer Accumulation:** `PointerDispatchHelper.dispatchCaptured()` intercepts `ACTION_SCROLL` before touchpad classification and maintains float sub-pixel remainders (`moveRemX`/`moveRemY`) across batched historical samples.
 * **Minimal-Privilege Accessibility & Modifier-Preserving `Esc`:** `keyboard_accessibility_service.xml` requests only `flagRequestFilterKeyEvents` (`canRetrieveWindowContent="false"`), and `scanCode == 1` remapping preserves `metaState` (`Ctrl+Shift+Esc`, `Alt+Esc`).
 * **Responsive Desktop Modals & Native Focus Clamping:** All desktop modals use real Compose `Dialog`s with responsive `widthIn`/`heightIn` + `verticalScroll` + `imePadding` and `Escape` dismissal, `LibraryScreen` uses `GridCells.Adaptive(210.dp)`, and `CommandIsland` traps gamepad D-pad/`A`/`B` navigation while open.
+
+## 7. Binary Footprint, R8 Optimization & Desktop UI Hygiene (`rev_10`)
+
+* **Zero Dead CV/AI Dependencies:** Upstream mobile-XR 2D-to-3D MiDaS dependencies (`opencv`, `litert`, `litert-gpu`, `midas-midas-v2-w8a8.tflite`) are removed and `Stereo3DRenderer` is maintained as a lightweight no-op stub so Release APKs stay under 15 MB with `proguard-android-optimize.txt` and `shrinkResources true`.
+* **Session Host Decomposition:** Live display scaling, DPI Server Command scheduling, and aspect-ratio coordination live in `DesktopDisplayCoordinator`, keeping `DesktopSessionHost` under 240 lines.
+* **Keyboard & Accessibility Parity:** Focus rings render for both keyboard and gamepad focus, app cards expose a single Tab stop, custom interactive controls declare explicit `Role` semantics, and Settings sliders commit on `onValueChangeFinished`.

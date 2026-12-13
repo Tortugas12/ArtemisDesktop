@@ -132,6 +132,22 @@ data class DesktopPreferences(
         return appVdOverrides["${app.hostUuid}:${app.appId}"] ?: useVirtualDisplay
     }
 
+    fun hasAppOverrides(app: AppEntry): Boolean {
+        val key = "${app.hostUuid}:${app.appId}"
+        return appModeOverrides.containsKey(key) ||
+            appWindowOverrides.containsKey(key) ||
+            appVdOverrides.containsKey(key)
+    }
+
+    fun clearAppDefaults(app: AppEntry): DesktopPreferences {
+        val key = "${app.hostUuid}:${app.appId}"
+        return copy(
+            appModeOverrides = appModeOverrides - key,
+            appWindowOverrides = appWindowOverrides - key,
+            appVdOverrides = appVdOverrides - key
+        )
+    }
+
     fun withAppDefaults(
         app: AppEntry,
         inputMode: InputMode,

@@ -88,6 +88,8 @@ class DesktopMainActivity : ComponentActivity() {
                             current.withAppDefaults(app, inputMode, targetWindowMode, virtualDisplay)
                         }
                     },
+                    onResetAppDefaults = { app -> prefsRepo.update { it.clearAppDefaults(app) } },
+                    onRemoveHost = { computerBridge.removeHost(it.uuid) },
                     onCycleAppMode = { app -> prefsRepo.update { it.cycleAppModeOverride(app) } },
                     onDismissError = { computerBridge.clearError() }
                 )

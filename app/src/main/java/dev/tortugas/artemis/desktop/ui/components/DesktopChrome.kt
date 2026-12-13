@@ -3,13 +3,11 @@ package dev.tortugas.artemis.desktop.ui.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -35,16 +33,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,31 +69,31 @@ fun Modifier.onSecondaryClick(onRightClick: () -> Unit): Modifier = pointerInput
 
 @Composable
 fun AmbientHeroBackdrop(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.background(NocturneColors.CanvasInk)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            if (size.minDimension <= 0f || size.maxDimension <= 0f) return@Canvas
-            val amberRadius = (size.maxDimension * 0.45f).coerceAtLeast(1f)
-            val cyanRadius = (size.maxDimension * 0.48f).coerceAtLeast(1f)
-            drawCircle(
-                brush = Brush.radialGradient(
+    Box(
+        modifier = modifier
+            .background(NocturneColors.CanvasInk)
+            .drawWithCache {
+                val amberCenter = Offset(size.width * 0.14f, size.height * 0.12f)
+                val amberRadius = (size.maxDimension * 0.45f).coerceAtLeast(1f)
+                val amberBrush = Brush.radialGradient(
                     listOf(NocturneColors.AmbientGlowAmber, Color.Transparent),
-                    Offset(size.width * 0.14f, size.height * 0.12f),
+                    amberCenter,
                     amberRadius
-                ),
-                center = Offset(size.width * 0.14f, size.height * 0.12f),
-                radius = amberRadius
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
+                )
+                val cyanCenter = Offset(size.width * 0.88f, size.height * 0.2f)
+                val cyanRadius = (size.maxDimension * 0.48f).coerceAtLeast(1f)
+                val cyanBrush = Brush.radialGradient(
                     listOf(NocturneColors.AmbientGlowCyan, Color.Transparent),
-                    Offset(size.width * 0.88f, size.height * 0.2f),
+                    cyanCenter,
                     cyanRadius
-                ),
-                center = Offset(size.width * 0.88f, size.height * 0.2f),
-                radius = cyanRadius
-            )
-        }
-    }
+                )
+                onDrawBehind {
+                    if (size.minDimension <= 0f || size.maxDimension <= 0f) return@onDrawBehind
+                    drawCircle(brush = amberBrush, center = amberCenter, radius = amberRadius)
+                    drawCircle(brush = cyanBrush, center = cyanCenter, radius = cyanRadius)
+                }
+            }
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -103,7 +103,7 @@ fun PosterAppCard(
     resolvedMode: InputMode,
     isRunning: Boolean,
     isSelected: Boolean,
-    gamepadActive: Boolean,
+    @Suppress("UNUSED_PARAMETER") gamepadActive: Boolean,
     onSelect: () -> Unit,
     onLaunchDefault: () -> Unit,
     modifier: Modifier = Modifier,
@@ -118,7 +118,7 @@ fun PosterAppCard(
     val accent = if (resolvedMode == InputMode.DESKTOP_ABSOLUTE) NocturneColors.AccentDesktop else NocturneColors.AccentGaming
     val borderBrush = when {
         isSelected -> Brush.linearGradient(listOf(NocturneColors.CardBorderGlowStart, NocturneColors.CardBorderGlowEnd))
-        focused && gamepadActive -> Brush.linearGradient(listOf(NocturneColors.AccentGaming, NocturneColors.AccentGaming))
+        focused -> Brush.linearGradient(listOf(NocturneColors.AccentGaming, NocturneColors.AccentGaming))
         hovered -> Brush.linearGradient(listOf(accent.copy(alpha = 0.7f), accent.copy(alpha = 0.7f)))
         else -> Brush.linearGradient(listOf(NocturneColors.HairlineBorder, NocturneColors.HairlineBorder))
     }
@@ -126,12 +126,11 @@ fun PosterAppCard(
     Column(
         modifier = modifier
             .height(272.dp)
-            .scale(scale)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(18.dp))
             .background(if (highlighted) NocturneColors.CardSurfaceFocused else NocturneColors.CardSurface)
             .border(if (isSelected || focused) 2.dp else 1.dp, borderBrush, RoundedCornerShape(18.dp))
             .hoverable(interactionSource)
-            .focusable(interactionSource = interactionSource)
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type == KeyEventType.KeyDown && keyEvent.nativeKeyEvent.repeatCount == 0) {
                     when (keyEvent.nativeKeyEvent.keyCode) {
@@ -142,14 +141,21 @@ fun PosterAppCard(
                 } else false
             }
             .onSecondaryClick(onInspect)
-            .combinedClickable(onClick = onSelect, onDoubleClick = onLaunchDefault, onLongClick = onInspect)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onSelect,
+                onDoubleClick = onLaunchDefault,
+                onLongClick = onInspect
+            )
             .padding(18.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(accent)
-                    .clickable(onClick = onCycleMode).padding(horizontal = 10.dp, vertical = 4.dp)
+                    .clickable(role = Role.Button, onClick = onCycleMode).padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
                     if (resolvedMode == InputMode.DESKTOP_ABSOLUTE) "Desktop" else "Gaming",
@@ -202,7 +208,7 @@ fun PosterAppCard(
 
 @Composable
 fun QuickActionPill(label: String, tint: Color, onClick: () -> Unit) {
-    Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = 0.15f)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = 0.15f)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }

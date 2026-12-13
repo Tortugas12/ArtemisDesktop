@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,6 +36,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -62,8 +64,13 @@ fun SettingsModal(
 ) {
     var selectedTab by remember { mutableStateOf(SettingsTab.DISPLAY) }
     var savedPulse by remember { mutableStateOf(false) }
+    var isInitialEmission by remember { mutableStateOf(true) }
 
     LaunchedEffect(prefs) {
+        if (isInitialEmission) {
+            isInitialEmission = false
+            return@LaunchedEffect
+        }
         savedPulse = true
         delay(1200)
         savedPulse = false
@@ -130,7 +137,7 @@ fun SettingsModal(
                                     if (active) NocturneColors.AccentDesktop.copy(alpha = 0.7f) else NocturneColors.HairlineBorder,
                                     RoundedCornerShape(10.dp)
                                 )
-                                .clickable { selectedTab = tab }
+                                .clickable(role = Role.Tab) { selectedTab = tab }
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(
@@ -142,21 +149,23 @@ fun SettingsModal(
                     }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(end = 4.dp)
-                ) {
-                    when (selectedTab) {
-                        SettingsTab.DISPLAY -> DisplaySettingsTab(prefs, onUpdatePrefs)
-                        SettingsTab.INPUT -> InputSettingsTab(prefs, devices, onUpdatePrefs)
-                        SettingsTab.VIDEO -> VideoSettingsTab(prefs, onUpdatePrefs)
-                        SettingsTab.REMOTE -> RemoteDesktopSettingsTab(prefs, onUpdatePrefs)
-                        SettingsTab.INTEGRATIONS -> IntegrationsSettingsTab(prefs, onUpdatePrefs)
+                key(selectedTab) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(end = 4.dp)
+                    ) {
+                        when (selectedTab) {
+                            SettingsTab.DISPLAY -> DisplaySettingsTab(prefs, onUpdatePrefs)
+                            SettingsTab.INPUT -> InputSettingsTab(prefs, devices, onUpdatePrefs)
+                            SettingsTab.VIDEO -> VideoSettingsTab(prefs, onUpdatePrefs)
+                            SettingsTab.REMOTE -> RemoteDesktopSettingsTab(prefs, onUpdatePrefs)
+                            SettingsTab.INTEGRATIONS -> IntegrationsSettingsTab(prefs, onUpdatePrefs)
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
         }

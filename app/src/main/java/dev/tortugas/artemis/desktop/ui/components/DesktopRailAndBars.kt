@@ -29,9 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.limelight.BuildConfig
 import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
 import dev.tortugas.artemis.desktop.domain.ActiveInputSource
 import dev.tortugas.artemis.desktop.domain.HostConnectionState
@@ -45,7 +47,8 @@ fun FloatingHostRail(
     onSelectHost: (HostSummary) -> Unit, onPairHost: (HostSummary) -> Unit,
     onWakeHost: (HostSummary) -> Unit, onAddHost: () -> Unit, onToggleExpand: () -> Unit,
     onOpenSettings: () -> Unit, onOpenDiagnostics: () -> Unit, onOpenLogs: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRemoveHost: (HostSummary) -> Unit = {}
 ) {
     Column(
         modifier = modifier.width(if (expanded) 264.dp else 76.dp)
@@ -57,9 +60,9 @@ fun FloatingHostRail(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (expanded) Arrangement.spacedBy(10.dp) else Arrangement.Center
         ) {
-            Icon(AppArtworkIcons.ArtemisEmblem, contentDescription = "Artemis Desktop", tint = NocturneColors.AccentDesktop, modifier = Modifier.size(28.dp))
+            Icon(AppArtworkIcons.ArtemisEmblem, contentDescription = BuildConfig.APP_DISPLAY_NAME, tint = NocturneColors.AccentDesktop, modifier = Modifier.size(28.dp))
             if (expanded) {
-                Text("Artemis Desktop", style = MaterialTheme.typography.titleMedium, color = NocturneColors.TextPrimary, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(BuildConfig.APP_DISPLAY_NAME, style = MaterialTheme.typography.titleMedium, color = NocturneColors.TextPrimary, modifier = Modifier.weight(1f), maxLines = 1)
                 Icon(DesktopIcons.ChevronDown, contentDescription = "Collapse", tint = NocturneColors.TextMuted, modifier = Modifier.size(16.dp))
             }
         }
@@ -100,10 +103,16 @@ fun FloatingHostRail(
                             Text(sub, style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (host.connectionState == HostConnectionState.OFFLINE && !host.macAddress.isNullOrBlank()) {
-                            Icon(DesktopIcons.Power, contentDescription = "Wake on LAN", tint = NocturneColors.AccentGaming, modifier = Modifier.size(18.dp).clickable { onWakeHost(host) })
+                            Icon(DesktopIcons.Power, contentDescription = "Wake on LAN", tint = NocturneColors.AccentGaming, modifier = Modifier.size(18.dp).clickable(role = Role.Button) { onWakeHost(host) })
                         } else {
                             Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(statusColor))
                         }
+                        Icon(
+                            DesktopIcons.Close,
+                            contentDescription = "Remove ${host.name}",
+                            tint = NocturneColors.TextMuted,
+                            modifier = Modifier.size(15.dp).clickable(role = Role.Button) { onRemoveHost(host) }
+                        )
                     }
                 }
             }
@@ -180,7 +189,6 @@ fun GamepadGlyphBar(visible: Boolean, modifier: Modifier = Modifier) {
         ) {
             GlyphHint("A", "Launch", NocturneColors.StatusOnline)
             GlyphHint("X", "Mode", NocturneColors.AccentDesktop)
-            GlyphHint("Y", "Options", NocturneColors.AccentGaming)
             GlyphHint("LB/RB", "Host", NocturneColors.TextSecondary)
             GlyphHint("Start", "Settings", NocturneColors.TextSecondary)
         }

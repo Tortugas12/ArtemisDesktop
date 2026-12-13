@@ -1,6 +1,8 @@
 package dev.tortugas.artemis.desktop.bridge
 
 import android.content.Context
+import android.net.Uri
+import com.limelight.BuildConfig
 import com.limelight.binding.PlatformBinding
 import com.limelight.computers.ComputerManagerService
 import com.limelight.nvstream.http.ComputerDetails
@@ -28,7 +30,12 @@ internal object HostOperationsHelper {
             val clean = address.trim()
             if (clean.isEmpty()) return@withContext DesktopResult.Failure(DesktopError.UserActionable("Enter a valid hostname or IP address."))
             try {
-                val details = ComputerDetails().apply { manualAddress = ComputerDetails.AddressTuple(clean, NvHTTP.DEFAULT_HTTP_PORT) }
+                val normalized = if (clean.contains(':') && !clean.startsWith('[') && clean.count { it == ':' } > 1) "[$clean]" else clean
+                val uri = Uri.parse("art://$normalized")
+                val parsedHost = uri.host?.removeSurrounding("[", "]")?.takeIf { it.isNotBlank() }
+                    ?: return@withContext DesktopResult.Failure(DesktopError.UserActionable("Enter a valid hostname or IP address."))
+                val parsedPort = uri.port.takeIf { it != -1 } ?: NvHTTP.DEFAULT_HTTP_PORT
+                val details = ComputerDetails().apply { manualAddress = ComputerDetails.AddressTuple(parsedHost, parsedPort) }
                 if (binder.addComputerBlocking(details)) DesktopResult.Success(details)
                 else DesktopResult.Failure(DesktopError.Retryable("Could not reach host at $clean."))
             } catch (ex: Exception) {
@@ -110,7 +117,7 @@ internal object HostOperationsHelper {
                 val cancelled = http.quitApp()
                 if (!cancelled) {
                     return@withContext DesktopResult.Failure(
-                        DesktopError.UserActionable("Host did not quit the active session. Check Artemis Desktop's permissions in Vibepollo/Apollo.")
+                        DesktopError.UserActionable("Host did not quit the active session. Check ${BuildConfig.APP_DISPLAY_NAME}'s permissions in Vibepollo/Apollo.")
                     )
                 }
                 binder.invalidateStateForComputer(details.uuid)

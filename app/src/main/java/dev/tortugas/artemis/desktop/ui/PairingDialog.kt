@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +40,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -86,6 +91,8 @@ fun AddHostDialog(
                 onValueChange = { address = it },
                 label = { Text("Host Address (e.g. 192.168.1.50 or 100.x.y.z)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (!busy && address.isNotBlank()) onAddHost(address) }),
                 modifier = Modifier.fillMaxWidth()
             )
             error?.let {
@@ -179,6 +186,10 @@ fun PairingDialog(
                     onValueChange = { otpPin = it },
                     label = { Text("4-Digit OTP") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (!busy && otpPin.isNotBlank() && passphrase.isNotBlank()) onPair(otpPin.trim(), passphrase.trim())
+                    }),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -186,6 +197,11 @@ fun PairingDialog(
                     onValueChange = { passphrase = it },
                     label = { Text("Passphrase") },
                     singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (!busy && otpPin.isNotBlank() && passphrase.isNotBlank()) onPair(otpPin.trim(), passphrase.trim())
+                    }),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -232,19 +248,6 @@ fun PairingDialog(
 }
 
 @Composable
-fun ModalScrim(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
-            .clickable(onClick = onDismiss),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
-    }
-}
-
-@Composable
 fun ModalHeader(title: String, onDismiss: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -256,7 +259,7 @@ fun ModalHeader(title: String, onDismiss: () -> Unit) {
             imageVector = DesktopIcons.Close,
             contentDescription = "Close",
             tint = NocturneColors.TextSecondary,
-            modifier = Modifier.size(20.dp).clickable(onClick = onDismiss)
+            modifier = Modifier.size(20.dp).clickable(role = Role.Button, onClick = onDismiss)
         )
     }
 }
@@ -268,7 +271,7 @@ fun ModalButton(label: String, accent: Color, enabled: Boolean = true, onClick: 
             .clip(RoundedCornerShape(10.dp))
             .background(accent.copy(alpha = if (enabled) 0.2f else 0.08f))
             .border(1.dp, accent.copy(alpha = if (enabled) 0.55f else 0.2f), RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Text(label, style = MaterialTheme.typography.titleSmall, color = if (enabled) accent else NocturneColors.TextMuted)
@@ -283,7 +286,7 @@ private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) NocturneColors.AccentDesktop.copy(alpha = 0.16f) else NocturneColors.CardSurface)
             .border(1.dp, if (selected) NocturneColors.AccentDesktop else NocturneColors.HairlineBorder, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = accent)

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -68,6 +69,8 @@ fun LibraryScreen(
     onLaunchApp: (AppEntry, LaunchModeHint, WindowMode?, Boolean?) -> Unit,
     onQuitRunningApp: (HostSummary) -> Unit,
     onSaveAppDefaults: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
+    onResetAppDefaults: (AppEntry) -> Unit = {},
+    onRemoveHost: (HostSummary) -> Unit = {},
     onCycleAppMode: (AppEntry) -> Unit = {},
     onDismissError: () -> Unit
 ) {
@@ -90,7 +93,7 @@ fun LibraryScreen(
         ?: filteredApps.firstOrNull()
         ?: allApps.firstOrNull()
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
         val showInspector = maxWidth >= 960.dp
         val railExpanded = railExpandedManual && maxWidth >= 860.dp && !gamepadActive && !(showInspector && maxWidth < 1200.dp)
         AmbientHeroBackdrop(modifier = Modifier.fillMaxSize())
@@ -101,7 +104,8 @@ fun LibraryScreen(
                 onSelectHost = onSelectHost, onPairHost = onPairHost, onWakeHost = onWakeHost,
                 onAddHost = onOpenAddHost, onToggleExpand = { railExpandedManual = !railExpandedManual },
                 onOpenSettings = onOpenSettings, onOpenDiagnostics = onOpenDiagnostics, onOpenLogs = onOpenLogs,
-                modifier = Modifier.fillMaxHeight()
+                modifier = Modifier.fillMaxHeight(),
+                onRemoveHost = onRemoveHost
             )
             Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 LibraryTopToolbar(searchQuery, searchFocusRequester, devicesState, onSearchQueryChange, { selectedHost?.let(onRefreshHost) })
@@ -128,7 +132,7 @@ fun LibraryScreen(
                             verticalArrangement = Arrangement.spacedBy(18.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            items(filteredApps, key = { "${it.hostUuid}:${it.appId}" }) { app ->
+                            items(filteredApps, key = { "${it.hostUuid}:${it.appId}" }, contentType = { "app_card" }) { app ->
                                 val key = "${app.hostUuid}:${app.appId}"
                                 PosterAppCard(
                                     app = app,
@@ -169,6 +173,7 @@ fun LibraryScreen(
                         onLaunchApp(app, hint, windowMode, vd)
                     },
                     onSaveAppDefaults = onSaveAppDefaults,
+                    onResetAppDefaults = onResetAppDefaults,
                     onQuitRunningApp = { selectedHost?.let(onQuitRunningApp) },
                     modifier = Modifier.width(348.dp).fillMaxHeight()
                 )
@@ -195,6 +200,7 @@ fun LibraryScreen(
                             onLaunchApp(app, hint, windowMode, vd)
                         },
                         onSaveAppDefaults = onSaveAppDefaults,
+                        onResetAppDefaults = onResetAppDefaults,
                         onQuitRunningApp = { selectedHost?.let(onQuitRunningApp) },
                         modifier = Modifier
                             .padding(24.dp)

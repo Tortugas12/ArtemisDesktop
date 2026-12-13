@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,7 +55,8 @@ fun LaunchInspectorPanel(
     onLaunch: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
     onSaveAppDefaults: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
     onQuitRunningApp: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onResetAppDefaults: (AppEntry) -> Unit = {}
 ) {
     Column(
         modifier = modifier
@@ -86,10 +88,11 @@ fun LaunchInspectorPanel(
         val resolvedWindow = prefs.resolveWindowMode(selectedApp)
         val resolvedVd = prefs.resolveVirtualDisplay(selectedApp)
 
+        val hasOverrides = prefs.hasAppOverrides(selectedApp)
         var draftInput by remember(selectedApp.hostUuid, selectedApp.appId, resolvedInput) { mutableStateOf(resolvedInput) }
         var draftWindow by remember(selectedApp.hostUuid, selectedApp.appId, resolvedWindow) { mutableStateOf(resolvedWindow) }
         var draftVd by remember(selectedApp.hostUuid, selectedApp.appId, resolvedVd) { mutableStateOf(resolvedVd) }
-        var saveAsDefault by remember(selectedApp.hostUuid, selectedApp.appId) { mutableStateOf(false) }
+        var saveAsDefault by remember(selectedApp.hostUuid, selectedApp.appId, hasOverrides) { mutableStateOf(hasOverrides) }
 
         val accent = if (draftInput == InputMode.DESKTOP_ABSOLUTE) NocturneColors.AccentDesktop else NocturneColors.AccentGaming
 
@@ -167,38 +170,34 @@ fun LaunchInspectorPanel(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (draftVd) "On" else "Off", style = MaterialTheme.typography.labelLarge, color = if (draftVd) NocturneColors.AccentDesktop else NocturneColors.TextMuted)
-                Switch(
-                    checked = draftVd,
-                    onCheckedChange = {
-                        draftVd = it
-                        if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
-                    }
-                )
+                Switch(checked = draftVd, onCheckedChange = { draftVd = it; if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd) })
             }
         }
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable {
-                    val next = !saveAsDefault
-                    saveAsDefault = next
-                    if (next) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
-                }
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .clickable { val next = !saveAsDefault; saveAsDefault = next; if (next) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd) }
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Checkbox(
                 checked = saveAsDefault,
-                onCheckedChange = { next ->
-                    saveAsDefault = next
-                    if (next) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
-                },
+                onCheckedChange = { next -> saveAsDefault = next; if (next) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd) },
                 colors = CheckboxDefaults.colors(checkedColor = accent)
             )
-                Text("Save as default for this app", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextPrimary)
+                Text("Save as default for this app", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextPrimary, modifier = Modifier.weight(1f))
+                if (hasOverrides) {
+                    Text(
+                        "Reset to Default",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NocturneColors.AccentGaming,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button) {
+                            saveAsDefault = false
+                            onResetAppDefaults(selectedApp)
+                        }.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
 

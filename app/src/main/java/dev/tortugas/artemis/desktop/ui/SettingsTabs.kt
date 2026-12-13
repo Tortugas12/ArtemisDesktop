@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,8 +64,16 @@ fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, 
         }) { onUpdate(prefs.copy(defaultGameMode = it)) }
 
         Column {
-            Text("Trackpad & Mouse Sensitivity: ${"%.2f".format(prefs.trackpadSensitivity)}x", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
-            Slider(value = prefs.trackpadSensitivity.coerceIn(0.15f, 2.5f), onValueChange = { onUpdate(prefs.copy(trackpadSensitivity = it)) }, valueRange = 0.15f..2.5f)
+            var sensitivity by remember(prefs.trackpadSensitivity) {
+                mutableFloatStateOf(prefs.trackpadSensitivity.coerceIn(0.15f, 2.5f))
+            }
+            Text("Trackpad & Mouse Sensitivity: ${"%.2f".format(sensitivity)}x", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
+            Slider(
+                value = sensitivity,
+                onValueChange = { sensitivity = it },
+                onValueChangeFinished = { onUpdate(prefs.copy(trackpadSensitivity = sensitivity)) },
+                valueRange = 0.15f..2.5f
+            )
         }
         SettingSwitchRow("Natural Trackpad Scrolling", "Two-finger scroll follows content direction", prefs.naturalScroll) {
             onUpdate(prefs.copy(naturalScroll = it))
@@ -150,8 +159,16 @@ fun VideoSettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences) -
             onUpdate(prefs.copy(hdr10BitEnabled = it))
         }
         Column {
-            Text("Target Bitrate: ${prefs.bitrateMbps} Mbps (Wi-Fi 7 Ready)", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
-            Slider(value = prefs.bitrateMbps.toFloat(), onValueChange = { onUpdate(prefs.copy(bitrateMbps = it.toInt())) }, valueRange = 10f..300f)
+            var bitrate by remember(prefs.bitrateMbps) {
+                mutableFloatStateOf(prefs.bitrateMbps.toFloat().coerceIn(10f, 300f))
+            }
+            Text("Target Bitrate: ${bitrate.toInt()} Mbps (Wi-Fi 7 Ready)", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
+            Slider(
+                value = bitrate,
+                onValueChange = { bitrate = it },
+                onValueChangeFinished = { onUpdate(prefs.copy(bitrateMbps = bitrate.toInt())) },
+                valueRange = 10f..300f
+            )
         }
         SettingChipGroup("Audio Channels", AudioChannelConfig.entries, prefs.audioConfig, { it.label }) {
             onUpdate(prefs.copy(audioConfig = it))

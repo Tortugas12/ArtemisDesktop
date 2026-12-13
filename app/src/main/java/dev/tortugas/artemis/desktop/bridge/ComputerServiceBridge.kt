@@ -101,18 +101,11 @@ class ComputerServiceBridge(
 
     fun bindAndStart() {
         isConnecting.set(false)
-        if (!bound) {
-            bound = true
-            context.bindService(Intent(context, ComputerManagerService::class.java), serviceConnection, Context.BIND_AUTO_CREATE)
-        } else if (binder != null) {
-            startPolling()
-        }
+        if (!bound) { bound = true; context.bindService(Intent(context, ComputerManagerService::class.java), serviceConnection, Context.BIND_AUTO_CREATE) }
+        else if (binder != null) startPolling()
     }
-
     fun stopAndUnbind() {
-        pairJob?.cancel(); pairJob = null
-        readyJob?.cancel(); readyJob = null
-        stopPolling()
+        pairJob?.cancel(); pairJob = null; readyJob?.cancel(); readyJob = null; stopPolling()
         if (bound) {
             try { context.unbindService(serviceConnection) } catch (ex: IllegalArgumentException) { LimeLog.warning("ComputerServiceBridge unbind ignored: ${ex.message}") }
             bound = false; binder = null
@@ -122,9 +115,17 @@ class ComputerServiceBridge(
     fun resetConnectGuard() = isConnecting.set(false)
     fun clearError() { _state.value = _state.value.copy(error = null) }
 
-    fun selectHost(uuid: String) {
-        _state.value = _state.value.copy(selectedHostUuid = uuid, error = null)
-        refreshApps(uuid)
+    fun selectHost(uuid: String) { _state.value = _state.value.copy(selectedHostUuid = uuid, error = null); refreshApps(uuid) }
+
+    fun removeHost(uuid: String) {
+        val cmBinder = binder ?: return
+        val details = rawDetails.remove(uuid) ?: cmBinder.getComputer(uuid) ?: return
+        inFlightAppFetches.remove(uuid)
+        val remainingHosts = rawDetails.values.map(HostOperationsHelper::toHostSummary)
+        val remainingApps = _state.value.appsByHost - uuid
+        val nextSelected = if (_state.value.selectedHostUuid == uuid) remainingHosts.firstOrNull()?.uuid else _state.value.selectedHostUuid
+        _state.value = _state.value.copy(hosts = remainingHosts, appsByHost = remainingApps, selectedHostUuid = nextSelected, error = null)
+        scope.launch(ioDispatcher) { cmBinder.removeComputer(details) }
     }
 
     fun refreshSelectedHostState() {
@@ -139,23 +140,16 @@ class ComputerServiceBridge(
     fun startPolling() {
         val cmBinder = binder ?: return
         if (polling || pollingPausedForSession) return
-        polling = true
-        _state.value = _state.value.copy(isScanning = true)
-        cmBinder.startPolling(listener)
+        polling = true; _state.value = _state.value.copy(isScanning = true); cmBinder.startPolling(listener)
     }
-
     fun stopPolling() {
         if (!polling) return
-        binder?.stopPolling()
-        polling = false
-        _state.value = _state.value.copy(isScanning = false)
+        binder?.stopPolling(); polling = false; _state.value = _state.value.copy(isScanning = false)
     }
-
     fun setPollingPaused(paused: Boolean) {
         if (pollingPausedForSession == paused) return
         pollingPausedForSession = paused
-        if (paused) stopPolling()
-        else if (bound && binder != null && pairJob == null) startPolling()
+        if (paused) stopPolling() else if (bound && binder != null && pairJob == null) startPolling()
     }
 
     fun addManualHost(address: String, onComplete: (DesktopResult<HostSummary>) -> Unit) {
@@ -188,8 +182,7 @@ class ComputerServiceBridge(
 
     fun cancelPairing() {
         val activeJob = pairJob ?: return
-        pairJob = null
-        activeJob.cancel()
+        pairJob = null; activeJob.cancel()
         if (bound && binder != null) startPolling()
     }
 
@@ -226,10 +219,7 @@ class ComputerServiceBridge(
 
     fun wakeHost(hostUuid: String) {
         val details = rawDetails[hostUuid] ?: return
-        scope.launch {
-            val res = HostOperationsHelper.wakeHost(details)
-            if (res is DesktopResult.Failure) _state.value = _state.value.copy(error = res.error)
-        }
+        scope.launch { val res = HostOperationsHelper.wakeHost(details); if (res is DesktopResult.Failure) _state.value = _state.value.copy(error = res.error) }
     }
 
     fun quitRunningApp(hostUuid: String) {

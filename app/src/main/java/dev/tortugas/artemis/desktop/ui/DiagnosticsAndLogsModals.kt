@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,11 +27,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,11 +42,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.limelight.BuildConfig
 import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
 import dev.tortugas.artemis.desktop.bridge.DesktopLogBuffer
 import dev.tortugas.artemis.desktop.bridge.DesktopWindowController
@@ -143,7 +145,7 @@ fun DiagnosticsModal(
 @Composable
 fun LogsModal(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val entries by DesktopLogBuffer.entries.collectAsState()
+    val entries by DesktopLogBuffer.entries.collectAsStateWithLifecycle()
     var copiedNotice by remember { mutableStateOf(false) }
     val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
@@ -166,15 +168,15 @@ fun LogsModal(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Artemis Desktop Logs (${entries.size})", style = MaterialTheme.typography.titleLarge, color = NocturneColors.TextPrimary)
+                Text("${BuildConfig.APP_DISPLAY_NAME} Logs (${entries.size})", style = MaterialTheme.typography.titleLarge, color = NocturneColors.TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     ModalActionPill(if (copiedNotice) "Copied" else "Copy Logs", NocturneColors.AccentDesktop) {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("Artemis Desktop Logs", DesktopLogBuffer.formatAll()))
+                        cm?.setPrimaryClip(ClipData.newPlainText("${BuildConfig.APP_DISPLAY_NAME} Logs", DesktopLogBuffer.formatAll()))
                         copiedNotice = true
                     }
                     ModalActionPill("Clear", NocturneColors.AccentGaming) { DesktopLogBuffer.clear(); copiedNotice = false }
-                    Icon(DesktopIcons.Close, contentDescription = "Close", tint = NocturneColors.TextSecondary, modifier = Modifier.size(22.dp).clickable(onClick = onDismiss))
+                    Icon(DesktopIcons.Close, contentDescription = "Close", tint = NocturneColors.TextSecondary, modifier = Modifier.size(22.dp).clickable(role = Role.Button, onClick = onDismiss))
                 }
             }
 
@@ -188,7 +190,12 @@ fun LogsModal(onDismiss: () -> Unit) {
                         .background(NocturneColors.CanvasInk).border(1.dp, NocturneColors.HairlineBorder, RoundedCornerShape(14.dp)).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(entries.asReversed()) { entry ->
+                    val reversed = entries.asReversed()
+                    itemsIndexed(
+                        items = reversed,
+                        key = { idx, entry -> "${entry.timestampMs}:${entry.level}:${reversed.size - idx}" },
+                        contentType = { _, _ -> "log_entry" }
+                    ) { _, entry ->
                         val badgeColor = when (entry.level) {
                             "SEVERE" -> NocturneColors.Danger
                             "WARNING" -> NocturneColors.AccentGaming
@@ -210,7 +217,7 @@ fun LogsModal(onDismiss: () -> Unit) {
 private fun ModalTitleBar(title: String, onDismiss: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleLarge, color = NocturneColors.TextPrimary)
-        Icon(DesktopIcons.Close, contentDescription = "Close", tint = NocturneColors.TextSecondary, modifier = Modifier.size(22.dp).clickable(onClick = onDismiss))
+        Icon(DesktopIcons.Close, contentDescription = "Close", tint = NocturneColors.TextSecondary, modifier = Modifier.size(22.dp).clickable(role = Role.Button, onClick = onDismiss))
     }
 }
 
@@ -239,7 +246,7 @@ private fun DiagRow(label: String, value: String) {
 private fun ModalActionPill(label: String, tint: Color, onClick: () -> Unit) {
     Box(
         modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.16f))
-            .border(1.dp, tint.copy(alpha = 0.5f), RoundedCornerShape(10.dp)).clickable(onClick = onClick)
+            .border(1.dp, tint.copy(alpha = 0.5f), RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
