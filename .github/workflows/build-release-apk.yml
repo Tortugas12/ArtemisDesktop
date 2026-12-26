@@ -25,7 +25,7 @@ jobs:
           cache: gradle
 
       - name: Set up Android SDK & NDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: >
             platforms;android-36
