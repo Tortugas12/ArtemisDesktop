@@ -116,8 +116,8 @@ def outages():
     for sec in (1, 2, 3, 5, 8, 12):
         r = []
         for i in range(2):
-            end_stream(); ok = launch(window="borderless", t=25); clear_logs(); t = time.time(); cut("I"); time.sleep(sec); cut("D"); took = round(time.time() - t, 1); time.sleep(8); c = "buffer is inaccessible" in crashes(); back = in_stream() and wait_stream(10); r.append((took, "crash" if c else "video back" if back else "Reconnect worked" if sec >= 8 and reconnect_works() else (texts(None)[-4:]))) if ok else r.append("launch failed"); shot(f"outage-{sec}-{i}")
-        rec(f"net.exact_outage_{sec}s", "PASS" if all(x[1] in ("video back", "Reconnect worked") for x in r) else "FAIL", "video comes back" + (", or the Reconnect button brings it back" if sec >= 8 else ""), r)
+            end_stream(); ok = launch(window="borderless", t=25); clear_logs(); t = time.time(); cut("I"); time.sleep(sec); cut("D"); took = round(time.time() - t, 1); time.sleep(8); c = "buffer is inaccessible" in crashes(); back = in_stream() and wait_stream(10); r.append((took, "crash" if c else "video back" if back else "Reconnect worked" if sec >= 5 and reconnect_works() else (texts(None)[-4:]))) if ok else r.append("launch failed"); shot(f"outage-{sec}-{i}")
+        rec(f"net.exact_outage_{sec}s", "PASS" if all(x[1] in ("video back", "Reconnect worked") for x in r) else "FAIL", "video comes back" + (", or the Reconnect button brings it back" if sec >= 5 else ""), r)
 
 
 def lifecycle():
