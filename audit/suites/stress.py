@@ -56,6 +56,18 @@ def stalls():
         check(f"stall.{kind}_2s", n == 0, "picture resumes", f"app crashed {n} of {tries}; watchdog fired in {fired}")
 
 
+def fullscreen_launch():
+    """How often does a plain launch connect twice, or fail? Nothing touches the window."""
+    for win in ("borderless", "windowed"):
+        for cold in (True, False):
+            r = []
+            for i in range(8):
+                if cold or i == 0: end_stream(); time.sleep(11)
+                else: Keyboard().short("Q"); time.sleep(4); A.set(currentgame=0); A.do("clearlog")
+                clear_logs(); ok = launch_once(window=win, t=20); q = [x["q"].get("mode") for x in A.reqs("launch", "resume")]; r.append((ok, q, bool(find("Connection Error"))))
+            two = sum(len(x[1]) > 1 for x in r); err = sum(x[2] for x in r); check(f"launch.{win}_{'cold' if cold else 'warm'}", not two and not err, "one connection, no error", f"connected twice {two}/8, ended in an error {err}/8: {r}")
+
+
 def cancel_connecting():
     """Close or resize the stream window while it is still connecting, then launch again. Each try starts from a fresh process."""
     def sess(): x = open(f"{OUT}/sunshine.log", errors="replace").read(); return x.count("CLIENT CONNECTED") - x.count("CLIENT DISCONNECTED")

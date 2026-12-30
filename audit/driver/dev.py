@@ -299,7 +299,7 @@ def pick_app(app="Virtual Desktop"):
     click(f"^{re.escape(app)}$"); time.sleep(0.6)
 
 
-def launch(app="Virtual Desktop", mode="desktop", window=None, t=40):
+def launch_once(app="Virtual Desktop", mode="desktop", window=None, t=40):
     """Launch from the library with the Launch Inspector, then wait for moving video."""
     pick_app(app); ns = dump(); right = lambda pat: sorted(find(pat, ns), key=lambda n: n.c[0])[-1:]
     if find("^New Window$", ns):
@@ -309,6 +309,16 @@ def launch(app="Virtual Desktop", mode="desktop", window=None, t=40):
     else:
         x, y = find(f"^{re.escape(app)}$", ns)[-1].c; sh(f"input tap {x} {y}; input tap {x} {y}")
     return wait_stream(t)
+
+
+def launch(app="Virtual Desktop", mode="desktop", window=None, t=40, tries=3):
+    """launch_once, again if the app reports a connection error at start (stress.fullscreen_launch measures how often)."""
+    for i in range(tries):
+        if launch_once(app, mode, window, t): return True
+        if t < 5 or not find("Connection Error"): return False
+        print(f"LAUNCH-RETRY {i + 1}: {[x for x in texts(None) if 'error' in x.lower()][:3]}", flush=True)
+        sh(f"am force-stop {PKG}"); A.set(currentgame=0); time.sleep(11)
+    return False
 
 
 def wait_stream(t=40):
