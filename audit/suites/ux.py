@@ -2,14 +2,14 @@
 from suites.common import *
 
 
-def audit_screen(tag, dens):
+def audit_screen(tag, dens, behind=()):
     ns = [n for n in dump() if n.pkg == PKG]; W, H = image().size; shot("ux-" + tag); r = {}
     panes = [n.b for n in ns if n.a.get("scrollable") == "true"]
     def cut(n): return any(n.b[0] >= p[0] - 1 and n.b[2] <= p[2] + 1 and (abs(n.b[1] - p[1]) <= 1 or abs(n.b[3] - p[3]) <= 1) for p in panes)   # half scrolled out of view: reachable by scrolling
     ns = [n for n in ns if not cut(n) or n.a.get("scrollable") == "true"]
     click_ = [n for n in ns if n.a.get("clickable") == "true" and n.size[0] > 0]
     r["offscreen"] = [repr(n) for n in ns if (n.text or n.desc) and (n.b[2] > W + 1 or n.b[0] < -1)][:6]
-    r["zero_size"] = [repr(n) for n in ns if (n.text or n.desc) and min(n.size) <= 2][:8]
+    r["zero_size"] = [repr(n) for n in ns if (n.text or n.desc) and min(n.size) <= 2 and (n.text or n.desc) not in behind][:8]   # behind: library text peeping out around an open dialog
     r["small_targets"] = sorted({f"{(n.text or n.desc or 'unlabelled')[:22]} {n.size[0]*160//dens}x{n.size[1]*160//dens}dp" for n in click_ if min(n.size) * 160 / dens < 32})[:12]
     def inner(n): return n.text or n.desc or any((m.text or m.desc) and m.b[0] >= n.b[0] and m.b[2] <= n.b[2] and m.b[1] >= n.b[1] and m.b[3] <= n.b[3] for m in ns)
     r["unlabelled"] = [repr(n) for n in click_ if not inner(n)][:8]
@@ -38,12 +38,12 @@ def main():
                 W, H = map(int, wh.split("x")); sh(f"wm size {wh}; wm density {d}; settings put system font_scale {fs}"); stop(); start(); time.sleep(3); tk = lib_task()
                 for kind, w, h in (("max", W, H - 60 * d // 160), ("half", W // 2, H - 90 * d // 160)):
                     if kind == "half" and W * 160 // d < 1300: continue
-                    sh(f"am task resize {tk} 0 {30 * d // 160} {w} {h}"); time.sleep(2); start_lib(); t = f"{wh}-{d}-f{fs}-{kind}"; r = {"library": audit_screen(t + "-library", d)}
+                    sh(f"am task resize {tk} 0 {30 * d // 160} {w} {h}"); time.sleep(2); start_lib(); behind = set(texts()); t = f"{wh}-{d}-f{fs}-{kind}"; r = {"library": audit_screen(t + "-library", d)}
                     for scr, opener in (("settings", "^Settings$"), ("add", "^Add Host$|Add Host"), ("diagnostics", "^Diagnostics$"), ("logs", "^Logs$")):
                         f = find(opener)
                         if not f: sh(f"input swipe {50 * d // 160} {h - 90 * d // 160} {50 * d // 160} {130 * d // 160} 600"); time.sleep(1); f = find(opener)   # the sidebar scrolls
                         if not f: r[scr] = "NOT REACHABLE"; shot(f"ux-{t}-no-{scr}"); continue
-                        tap(f[-1] if scr != "add" else f[0]); time.sleep(1); r[scr] = audit_screen(f"{t}-{scr}", d); c = find("^(Close|Cancel)$"); tap(c[-1]) if c else sh("input keyevent 4"); time.sleep(0.7)
+                        tap(f[-1] if scr != "add" else f[0]); time.sleep(1); r[scr] = audit_screen(f"{t}-{scr}", d, behind); c = find("^(Close|Cancel)$"); tap(c[-1]) if c else sh("input keyevent 4"); time.sleep(0.7)
                     bad = {k: v for k, v in r.items() if v == "NOT REACHABLE" or (isinstance(v, dict) and (v["offscreen"] or v["zero_size"]))}
                     check(f"ux.layout.{t}", not bad, f"all controls on screen and reachable in {w * 160 // d}x{h * 160 // d} dp", str(bad)[:1400]); print("DETAIL", t, r)
                     if t.startswith("1920x1080"): check(f"ux.all_labelled.{t}", not r["library"]["unlabelled"], "every control in the library has a screen-reader label", r["library"]["unlabelled"])

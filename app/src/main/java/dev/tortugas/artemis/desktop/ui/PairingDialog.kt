@@ -50,7 +50,8 @@ fun AddHostDialog(
             OutlinedTextField(
                 value = address,
                 onValueChange = { address = it },
-                label = { Text("Host Address (e.g. 192.168.1.50 or 100.x.y.z)") },
+                label = { Text("Host Address") },
+                placeholder = { Text("192.168.1.50") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

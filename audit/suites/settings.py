@@ -102,3 +102,16 @@ def main():
                 check(f"settings.corrupt.{name}.start{i}", "FATAL" not in c and bool(pid()), "falls back to defaults", c[:900] or "alive")
         clear()
     case(corrupt)
+
+    def upgrade():
+        """A complete settings file written by the version before the fixes, with the setting that no longer exists."""
+        old = dict(windowMode="WINDOWED", useVirtualDisplay=False, displayPreset="AUTO_MATCH_DISPLAY", preferredRefreshRate=60, aspectRatio="RATIO_16_10", fullscreenScalingStrategy="INTEGER_SCALING", fullscreenIntegerScale=2,
+                   fullscreenNativeDpiPercent=0, windowedScalingStrategy="INTEGER_SCALING", windowedIntegerScale=1, windowedNativeDpiPercent=0, defaultDesktopAppMode="DESKTOP_ABSOLUTE", defaultGameMode="GAMING_CAPTURED",
+                   trackpadSensitivity=1.5, naturalScroll=False, cursorBehavior="SHOW_LOCAL_IN_DESKTOP", clickToRecapturePointer=False, captureSystemKeysInGaming=False, gamepadRumbleEnabled=False, multiControllerEnabled=True,
+                   videoCodec="HEVC", qualcommUllDecoder=True, hdr10BitEnabled=False, bitrateMbps=42, audioConfig="SURROUND_51", muteWhenUnfocused=True, clipboardSyncEnabled=False, showShortcutHintsOnStart=False,
+                   returnToCallerOnExit=True, autoWakeOnDeepLink=False, appModeOverrides={"host:1": "GAMING"}, autoResizeOnWindowChange=True, appWindowOverrides={"host:1": "WINDOWED"}, appVdOverrides={"host:1": False})
+        stop(); sh(f"rm -f {PREF}"); set_prefs(**old); clear_logs(); start(); time.sleep(4); note = find("[Dd]amaged|could not be read"); shot("settings-upgrade")
+        click("^Settings$"); time.sleep(1); click("^Auto-adjust resolution on window resize$"); time.sleep(1.5); new = get_prefs() or {}; stop()
+        want = {k: v for k, v in old.items() if k not in ("captureSystemKeysInGaming", "autoResizeOnWindowChange")}; lost = {k: (v, new.get(k)) for k, v in want.items() if new.get(k) != v}
+        check("settings.upgrade_keeps_everything", "FATAL" not in crashes() and not note and new.get("autoResizeOnWindowChange") is False and not lost, "every older choice survives loading and saving", dict(lost=lost, notice=note, saved=new.get("autoResizeOnWindowChange")))
+    case(upgrade)
