@@ -10,8 +10,8 @@ permissions:
   contents: write   # results go to claude/eloquent-cannon-cgi2a4-results
 
 concurrency:
-  group: audit
-  cancel-in-progress: true
+  group: audit-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   build:

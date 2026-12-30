@@ -115,9 +115,17 @@ def monkey():
 
 
 def soak(minutes=120):
-    launch(window="borderless"); s = []; t = time.time()
-    while time.time() - t < minutes * 60: time.sleep(110); s.append(dict(pss(), cpu=cpu(10), min=round((time.time() - t) / 60)))
-    shot("soak-end"); check("soak.alive", wait_stream(20), f"video still moving after {minutes} min", top_activity()); slope("soak.leak", s, ("pss_mb", "threads", "fds", "cpu"), dict(pss_mb=40, threads=5, fds=20, cpu=25)); crash_check("soak")
+    """Relaunches after a crash or a lost stream, so one early failure does not hide the rest. Leak trend uses the longest unbroken stretch."""
+    launch(window="borderless"); runs, s, ends, t = [], [], [], time.time(); m = lambda: round((time.time() - t) / 60)
+    while time.time() - t < minutes * 60:
+        time.sleep(80)
+        if in_stream() and pid():
+            try: s.append(dict(pss(), cpu=cpu(10), min=m(), watchdog=sh("logcat -d -s com.limelight.LimeLog").count("Decoder watchdog")))
+            except Exception as e: print("sample", e)
+        if not in_stream() or find("Connection (Terminated|Error)"):
+            c = crashes(); ends.append((m(), "crash" if "FATAL" in c else "stream ended", (re.findall(r"Exception: .*", c) or texts(None)[-4:])[:1])); shot(f"soak-end-{len(ends)}"); runs.append(s); s = []; end_stream(); time.sleep(11); clear_logs(); launch(window="borderless")
+    runs.append(s); shot("soak-end"); check("soak.unbroken", not ends, f"one stream for {minutes} min", f"{len(ends)} interruptions (minute, kind, detail): {ends[:40]}"); best = max(runs, key=len); print("RUNS", [len(r) for r in runs])
+    if len(best) > 5: slope("soak.leak", best, ("pss_mb", "threads", "fds", "cpu"), dict(pss_mb=40, threads=5, fds=20, cpu=25))
 
 
 def run(*fns):
