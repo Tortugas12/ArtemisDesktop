@@ -328,6 +328,11 @@ def launch(app="Virtual Desktop", mode="desktop", window=None, t=40, tries=3):
     return False
 
 
+def window_size():
+    m = re.search(r"com\.limelight\.Game\S* bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", sh("am stack list"))
+    return (int(m[3]) - int(m[1]), int(m[4]) - int(m[2])) if m else None
+
+
 def wait_stream(t=40):
     """True once the surface shows moving video (two samples differ in the centre)."""
     end = time.time() + t

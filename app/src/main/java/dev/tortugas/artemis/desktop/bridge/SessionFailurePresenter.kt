@@ -34,6 +34,6 @@ internal class SessionFailurePresenter(private val game: Game, private val hostN
             .setPositiveButton("Reconnect") { _, _ -> reconnect() }
             .setNegativeButton("Close") { _, _ -> game.finish() }
             .setCancelable(false)
-            .show()
+            .showReadable()
     }
 }

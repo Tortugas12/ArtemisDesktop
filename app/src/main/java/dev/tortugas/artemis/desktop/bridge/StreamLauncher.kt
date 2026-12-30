@@ -56,6 +56,9 @@ internal object StreamLauncher {
         val nvApp = NvApp(app.name, app.appUuid, app.appId, app.isHdrSupported)
         val intent = createStartIntent(activity, nvApp, details, binder, prefs.resolveVirtualDisplay(app, options.virtualDisplay))
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Without this flag Android ignores the size below and copies the window this was started from.
+        // The stream stays single: its launch mode still finds a window that is already open.
+        if (window == WindowMode.WINDOWED) intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         intent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, mode.name)
         intent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, window.name)
         options.fps?.let { intent.putExtra(DesktopSessionHost.EXTRA_FPS, it) }

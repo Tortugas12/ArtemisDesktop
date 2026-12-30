@@ -88,7 +88,8 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
             activeScalingStrategy = prefs.activeScalingStrategy(actualInitialWindow), activeIntegerScale = prefs.activeIntegerScale(actualInitialWindow),
             activeNativeDpiPercent = prefs.activeNativeDpiPercent(actualInitialWindow), aspectRatio = prefs.aspectRatio
         )
-        if (prefs.showShortcutHintsOnStart && !isResizeReconnect) showStatusToast("Ctrl+Alt+Shift+M Mode • Ctrl+Alt+Shift+X Island", 3000L)
+        val banner = game.intent.getStringExtra(EXTRA_BANNER) ?: if (prefs.showShortcutHintsOnStart && !isResizeReconnect) "Ctrl+Alt+Shift+M Mode • Ctrl+Alt+Shift+X Island" else null
+        banner?.let { showStatusToast(it, 3000L) }; game.intent.removeExtra(EXTRA_BANNER)
         hardwareMonitor.start()
         scope.launch { hardwareMonitor.state.collect { hw -> _hudState.value = _hudState.value.copy(activeInputSource = hw.activeSource, connectedGamepadCount = hw.gamepadCount) } }
         if (initialWindowMode != WindowMode.WINDOWED && actuallyWindowed && !isResizeReconnect) {
@@ -278,11 +279,10 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         prefsRepo.update { it.copy(savedWindow = SavedWindow(width, height, window.width, window.height)) }
         onDismissResizePrompt(); showStatusToast("Saved ${width}x${height} for the next launch")
     }
-    private fun triggerResizeReconnect(width: Int, height: Int) {
-        if (!phase.requestResolution(width, height)) return
-        val (savedW, savedH) = DesktopPrefsRepository.saveWindowResolutionForNextLaunch(game, width, height, commitSync = true)
+    private fun triggerResizeReconnect(width: Int, height: Int, label: String = "Display") {
+        if (!phase.requestResolution(width, height)) return; val (savedW, savedH) = DesktopPrefsRepository.saveWindowResolutionForNextLaunch(game, width, height, commitSync = true)
         lastRequestedResize = savedW to savedH; _hudState.value = _hudState.value.copy(resizePromptSize = null)
-        markReconnect(); showStatusToast("Adjusting display to ${savedW}x${savedH}…", 1200L); game.reconnectForDesktopResize()
+        markReconnect(); game.intent.putExtra(EXTRA_BANNER, "$label (${savedW}x$savedH)"); game.reconnectForDesktopResize()
     }
     override fun onDismissResizePrompt() { _hudState.value = _hudState.value.copy(resizePromptSize = null) }
     override fun onDismissCommandIsland() = setCommandIslandVisible(visible = false, openQuick = false)
@@ -292,6 +292,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         private const val WINDOW_SETTLE_TIMEOUT_MS = 8000L
         const val EXTRA_DESKTOP_MODE = "dev.tortugas.artemis.desktop.EXTRA_DESKTOP_MODE"
         const val EXTRA_WINDOW_MODE = "dev.tortugas.artemis.desktop.EXTRA_WINDOW_MODE"
+        private const val EXTRA_BANNER = "dev.tortugas.artemis.desktop.EXTRA_BANNER" // shown once after a reconnect
         const val EXTRA_FPS = "dev.tortugas.artemis.desktop.EXTRA_FPS"
         const val EXTRA_RETURN_PACKAGE = "dev.tortugas.artemis.desktop.EXTRA_RETURN_PACKAGE"
         const val EXTRA_IS_RESIZE_RECONNECT = "dev.tortugas.artemis.desktop.EXTRA_IS_RESIZE_RECONNECT"

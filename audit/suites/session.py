@@ -55,7 +55,7 @@ def main():
             A.set(clipboard=txt); A.do("clearlog"); island(kb); click("^Host -> Clipboard$"); time.sleep(3); shot(f"clip-pull-{name}"); w = find("Clipboard|clipboard")
             check(f"clipboard.pull_{name}", bool([x for x in w if "Synced" in x.text]) and "FATAL" not in crashes(), "synced from host", [x.text for x in w])
         # echo: pulled text must not be pushed back on focus gain
-        A.do("clearlog"); island(kb, False); sh("am start -a android.settings.SETTINGS"); time.sleep(3); sh(f"am start -n {PKG}/com.limelight.Game"); time.sleep(3)
+        A.do("clearlog"); island(kb, False); sh("am start -a android.settings.SETTINGS"); time.sleep(3); sh(f"am start -n {PKG}/com.limelight.Game"); time.sleep(1); wait_stream(45); time.sleep(3)
         posts = [r for r in A.reqs("actions/clipboard") if r["method"] == "POST"]; check("clipboard.no_echo", not posts, "host text not echoed back", [(p.get("body_len"), (p.get("body") or "")[:40]) for p in posts])
         A.set(faults={"actions/clipboard": {"mode": "status", "code": 403}}); island(kb); click("^Host -> Clipboard$"); time.sleep(2); w = [x.text for x in find("Clipboard|clipboard")]; check("clipboard.error_visible", any("failed" in x for x in w), "failure shown", w); A.set(faults={})
         # local -> host using the app's own Copy Logs button as the text source
@@ -68,8 +68,10 @@ def main():
     def launch_errors():
         for name, f in [("403", dict(mode="status", code=403)), ("xml_503", dict(mode="xml", code=503, msg="No encoder")), ("garbage", dict(mode="garbage")), ("drop", dict(mode="drop"))]:
             end_stream(); clear_logs(); A.set(faults={"launch": f}); launch(window="borderless", t=8); shot(f"launch-err-{name}"); t = [x for x in texts(None) if len(x) > 12][:8]
-            check(f"launch.error_{name}", "FATAL" not in crashes() and bool([x for x in t if re.search("rror|ail|denied|permission|encoder", x)]), "readable error", t)
+            check(f"launch.error_{name}", "FATAL" not in crashes() and bool([x for x in t if re.search("Could not start the stream", x)]), "readable error", t)
             j = " ".join(texts(None)); check(f"launch.error_{name}_dialog", "Reconnect" in j and "Close" in j and ("irewall" in j) == (name == "drop") and "uniqueid" not in j, "Reconnect and Close; a firewall is only blamed when nothing answers; no request address", t)
+            for b in find("^(Reconnect|Close)$"):
+                px = [max(p[:3]) for p in image().crop(b.b).getdata()]; check(f"launch.error_{name}_{b.text}_readable", max(px) - min(px) > 120, "button text stands out from the dialog", (min(px), max(px)))
             A.set(faults={}); clear_logs()
             if name == "xml_503": click("^Reconnect$"); check("launch.reconnect_button", wait_stream(30), "Reconnect starts the stream once the PC works again", top_activity())
         # user X / back closes only the stream
@@ -79,8 +81,8 @@ def main():
     def windowed_from_fullscreen_library():
         r = []
         for i in range(2):
-            end_stream(); stop(); start(1); time.sleep(3); launch_link(window="windowed"); r.append(stream_mode()); shot(f"windowed-from-fullscreen-{i}")
-        rec("launch.windowed_from_fullscreen_library", "PASS" if all(x == "freeform" for x in r) else "FAIL", "asked for a window, gets a window", r)
+            end_stream(); stop(); start(1); time.sleep(3); launch_link(window="windowed"); r.append(stream_mode()); size = window_size(); shot(f"windowed-from-fullscreen-{i}")
+        rec("launch.windowed_from_fullscreen_library", "PASS" if all(x == "freeform" for x in r) else "FAIL", "asked for a window, gets a window", r); check("launch.window_not_screen_sized", bool(size) and size[0] <= 1700 and size[1] <= 1000, "a window from a full-screen library keeps its own size", size)
     case(windowed_from_fullscreen_library)
 
     def resize():
@@ -90,7 +92,7 @@ def main():
         b = find("for Next Launch")
         if b:
             tap(b[-1]); time.sleep(5); r = A.reqs("launch", "resume"); check("resize.button_matches_label", not r, "'Save for Next Launch' does not reconnect now", f"{len(r)} immediate reconnect(s)")
-            end_stream(); A.do("clearlog"); launch(window="windowed"); r = last_launch(); check("resize.saved_size_used_next_time", bool(r) and r["mode"].startswith("1000x"), "the saved size is used by the next launch", r and r["mode"])
+            saved = window_size(); end_stream(); A.do("clearlog"); launch(window="windowed"); r = last_launch(); now = window_size(); check("resize.saved_window_used_next_time", bool(saved and now) and abs(saved[0] - now[0]) <= 60 and abs(saved[1] - now[1]) <= 60, "the window opens at the saved size", (saved, now)); check("resize.saved_size_used_next_time", bool(r) and r["mode"].startswith("1000x"), "the saved size is used by the next launch", r and r["mode"])
         end_stream(); launch(window="windowed"); m = re.search(r"\bt(\d+)\b", sh("dumpsys activity activities | grep -m1 'com.limelight.Game'")); time.sleep(2); sh(f"am task resize {m.group(1)} 100 100 1240 860"); wait("Window resized to", 6); A.do("clearlog"); click("^Resize Now$"); time.sleep(5); check("resize.now_button", bool(A.reqs("launch", "resume")), "Resize Now reconnects", last_launch())
         end_stream(); set_prefs(autoResizeOnWindowChange=True); launch(window="windowed"); time.sleep(3); A.do("clearlog"); m = re.search(r"\bt(\d+)\b", sh("dumpsys activity activities | grep -m1 'com.limelight.Game'"))
         sh(f"am task resize {m.group(1)} 100 100 1140 820"); time.sleep(6); r = last_launch(); check("resize.auto", bool(r) and wait_stream(25), "reconnects at window size", r and r["mode"]); shot("resize-auto")

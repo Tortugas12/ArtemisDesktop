@@ -50,6 +50,7 @@ def main():
             o = sh("dumpsys activity activities | grep -E '^ *\\* Task.*artemis.desktop.stream'"); m = re.search(r"mode=(\w+)", o)
             mode = m.group(1) if m else "?" + o[:200]
             check(f"deeplink.window.{w}", ("freeform" in mode) == (w == "windowed"), w, mode)
+            if w == "windowed": z = window_size(); check("deeplink.window_not_screen_sized", bool(z) and z[0] <= 1700 and z[1] <= 1000, "a window from a link keeps its own size", z)
     case(params)
 
     def per_app_defaults():

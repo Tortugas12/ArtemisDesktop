@@ -22,7 +22,7 @@ internal class SessionDisplayController(
     private val container: () -> View?,
     private val closeIsland: () -> Unit,
     private val toast: (String, Long) -> Unit,
-    private val reconnect: (Int, Int) -> Unit,
+    private val reconnect: (Int, Int, String) -> Unit,
     /** Called when the wanted resolution is the current one, so an earlier queued change is dropped. */
     private val keepCurrent: (Int, Int) -> Unit
 ) {
@@ -85,7 +85,7 @@ internal class SessionDisplayController(
         val effectivePreset = if (targetWindowMode == WindowMode.WINDOWED && prefs.displayPreset == DisplayPreset.AUTO_MATCH_DISPLAY) DisplayPreset.MATCH_WINDOW_SIZE else prefs.displayPreset
         val target = DisplayResolutionCalculator.compute(effectivePreset, prefs.aspectRatio, prefs.activeScalingStrategy(targetWindowMode), prefs.activeIntegerScale(targetWindowMode), mode, probe.width, probe.height, winW, winH)
         if (target.width == game.streamWidth && target.height == game.streamHeight) { keepCurrent(target.width, target.height); toast("$label (${target.label})", TOAST_MS); return false }
-        reconnect(target.width, target.height); return true
+        reconnect(target.width, target.height, label); return true
     }
 
     private companion object { const val TOAST_MS = 1800L }

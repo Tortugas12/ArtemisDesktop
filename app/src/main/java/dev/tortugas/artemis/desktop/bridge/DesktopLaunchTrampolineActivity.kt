@@ -154,7 +154,7 @@ class DesktopLaunchTrampolineActivity : Activity() {
             .setPositiveButton(R.string.desktop_link_prompt_launch) { _, _ -> answer(true) }
             .setNegativeButton(android.R.string.cancel) { _, _ -> answer(false) }
             .setOnCancelListener { answer(false) }
-            .show()
+            .showReadable()
     }
 
     private fun failAndFinish(message: String) {
