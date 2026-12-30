@@ -33,6 +33,7 @@ origin_web_ui_allowed = lan
 log_path = $OUT/sunshine.log
 CONF
 echo '{"env":{},"apps":[{"name":"Desktop"}]}' > ~/.config/sunshine/apps.json
+sudo udevadm settle; sudo setfacl -b /dev/uinput 2>/dev/null; sudo chmod 666 /dev/uinput; ls -l /dev/uinput   # the package's udev rule resets this
 sunshine --creds audit audit >"$OUT/creds.log" 2>&1
 sunshine >"$OUT/sunshine-stdout.log" 2>&1 &
 for i in $(seq 40); do curl -s -o /dev/null http://127.0.0.1:48989/serverinfo && break; sleep 1; done
@@ -43,3 +44,7 @@ nohup python3 "$HERE/standin.py" --sunshine 127.0.0.1:48989 >"$OUT/standin.log" 
 for i in $(seq 40); do grep -q "stand-in ready" "$OUT/standin.log" && break; sleep 1; done
 cat "$OUT/standin.log"; grep -q "stand-in ready" "$OUT/standin.log" || { tail -40 "$OUT/sunshine.log"; exit 14; }
 sudo nohup python3 "$HERE/inputlog.py" "$OUT/host-input.jsonl" >"$OUT/inputlog.log" 2>&1 &
+
+python3 - <<'PY' || echo "WARN: this user cannot create input devices, input checks will fail"
+import os; os.close(os.open("/dev/uinput", os.O_RDWR))
+PY
