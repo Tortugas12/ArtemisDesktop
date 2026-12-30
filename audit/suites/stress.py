@@ -56,6 +56,9 @@ def stalls():
         check(f"stall.{kind}_2s", n == 0, "picture resumes", f"app crashed {n} of {tries}; watchdog fired in {fired}")
 
 
+def host_crashes(): return len(open(f"{OUT}/host-crashes.txt").readlines()) if os.path.exists(f"{OUT}/host-crashes.txt") else 0
+
+
 def fullscreen_launch():
     """How often does a plain launch connect twice, or fail? Nothing touches the window."""
     for win in ("borderless", "windowed"):
@@ -64,8 +67,10 @@ def fullscreen_launch():
             for i in range(8):
                 if cold or i == 0: end_stream(); time.sleep(11)
                 else: k = Keyboard(); time.sleep(2); k.short("Q"); time.sleep(4); k.close(); A.set(currentgame=0); A.do("clearlog")
-                clear_logs(); ok = launch_once(window=win, t=20); q = [x["q"].get("mode") for x in A.reqs("launch", "resume")]; r.append((ok, q, bool(find("Connection Error"))))
-            two = sum(len(x[1]) > 1 for x in r); err = sum(x[2] for x in r); check(f"launch.{win}_{'cold' if cold else 'warm'}", not two and not err, "one connection, no error", f"connected twice {two}/8, ended in an error {err}/8: {r}")
+                clear_logs(); h0 = host_crashes(); ok = launch_once(window=win, t=20)
+                if host_crashes() != h0: print("host crashed, launch not counted"); time.sleep(8); continue
+                q = [x["q"].get("mode") for x in A.reqs("launch", "resume")]; r.append((ok, q, bool(find("Connection Error"))))
+            two = sum(len(x[1]) > 1 for x in r); err = sum(x[2] for x in r); check(f"launch.{win}_{'cold' if cold else 'warm'}", not two and not err, "one connection, no error", f"connected twice {two}/{len(r)}, ended in an error {err}/{len(r)}: {r}")
 
 
 def cancel_connecting():

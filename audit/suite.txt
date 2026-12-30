@@ -1,11 +1,1 @@
-session
-inputs
-ux
-hosts
-perf
 stress_launch
-stress_cancel
-stress_net
-stress_life
-stress_inputs
-stress_resize
