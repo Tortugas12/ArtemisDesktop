@@ -35,6 +35,9 @@ def main():
         for _ in range(10): m.move(10, 0); m.delay(8)
         time.sleep(1.5); fast = rel_sum(t, 0)
         check("mouse.slow_equals_fast", fast and slow >= 0.8 * fast, "100 one-count moves travel as far as 10 ten-count moves", f"slow={slow} fast={fast} density={d}")
+        t = time.time()
+        for i in range(2000): m.move(4 if i < 1000 else -2, 0); m.delay(1)
+        time.sleep(4); hz = rel_sum(t, 0); check("mouse.1000hz_no_loss", abs(hz - 2000 / d) < 200 / d, f"net {2000/d:.0f} after 2000 moves at 1000 Hz", hz)
         for n, c, h in [("left", 272, 272), ("right", 273, 273), ("middle", 274, 274), ("back", 275, 275), ("forward", 276, 276)]:
             t = time.time(); m.btn(c); time.sleep(0.8); k = key_events(t); check(f"mouse.button_{n}", (h, 1) in k and (h, 0) in k, f"down+up of {h}", k)
         check("mouse.back_keeps_stream", in_stream(), "stream still open", top_activity())
@@ -81,6 +84,9 @@ def main():
                         want = mode == "desktop"; shot(f"meta-{tag}-{mode}-{win}-{name}")
                         check(f"meta.{tag}.{mode}.{win}.{name}", host == want and (still or not svc), f"to host={want}, stays in stream", f"host={host} focus_kept={still} bound={bound} {focus()[-90:]}"); sh("input keyevent 4") if not still else None
                         if not still: sh(f"am start -n {PKG}/com.limelight.Game"); time.sleep(1.5)
+                    if mode == "desktop" and win == "windowed":
+                        kb.short("Z"); time.sleep(0.8); t = time.time(); kb.chord("LMETA"); time.sleep(1.5); shot(f"meta-{tag}-released"); h = any(c in (125, 126) and v for c, v in key_events(t))
+                        check(f"meta.{tag}.released_goes_to_os", not h, "docs: opens the OS launcher, not Windows", f"host={h} {focus()[-90:]}"); sh("input keyevent 3")
                     kb.close()
         sh("settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0")
     case(meta); crash_check("inputs")
