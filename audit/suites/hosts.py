@@ -26,7 +26,7 @@ def main():
         p1 = wait(r"^\d{4}$", 5).text; click("Generate New PIN"); time.sleep(1); p2 = wait(r"^\d{4}$", 5).text
         check("pair.regenerate", p1 != p2, "new PIN", f"{p1}->{p2}")
         time.sleep(2); w = find("Incorrect PIN|Pairing error|Pairing failed"); check("pair.regenerate_clears_error", not w, "old error cleared", w)
-        click("OTP"); time.sleep(1.5); shot("pair-otp"); w = find("Pairing error|Pairing failed"); check("pair.switch_to_otp_clean", not w, "no stray error after switching", w)
+        click("^Vibepollo / Apollo OTP$"); time.sleep(1.5); shot("pair-otp"); w = find("Pairing error|Pairing failed"); check("pair.switch_to_otp_clean", not w, "no stray error after switching", w)
         A.set(otp="4321", passphrase="secret"); ed = [x for x in dump() if "EditText" in x.cls]
         for pw, ok in (("wrong", 0), ("secret", 1)):
             for i, v in enumerate(("4321", pw)):
@@ -45,7 +45,7 @@ def main():
     def multi_host():
         setup_paired(); add_host(HOST_B); time.sleep(3); shot("hosts-two"); t = texts()
         check("hosts.two_listed", any("Audit A" in x for x in t) and any("Audit B" in x for x in t), "both hosts in rail", t[:20])
-        g = Gamepad(); time.sleep(1); s0 = bool(find("Audit B Needs Pairing")); g.press("R1"); time.sleep(1.5); a = bool(find("Audit B Needs Pairing")); g.press("L1"); time.sleep(1.5); b = bool(find("Audit B Needs Pairing")); shot("hosts-gamepad")
+        g = Gamepad(); time.sleep(4); g.press("R1"); time.sleep(1.5); s0 = bool(find("Audit B Needs Pairing")); g.press("R1"); time.sleep(1.5); a = bool(find("Audit B Needs Pairing")); g.press("L1"); time.sleep(1.5); b = bool(find("Audit B Needs Pairing")); shot("hosts-gamepad")
         check("hosts.gamepad_cycle", s0 != a and a != b, "R1/L1 switches host", (s0, a, b)); g.close()
         B.do("stop"); time.sleep(15); n = find("Audit B"); tap(n[0]); time.sleep(2); shot("hosts-offline"); t = texts()
         check("hosts.unpaired_offline_state", any("Offline" in x for x in t), "offline shown for unreachable unpaired host", t[:20]); B.do("start")
