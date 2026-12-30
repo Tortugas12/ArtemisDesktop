@@ -1,0 +1,11 @@
+// Audit-only build overlay: x86_64 for the emulator, release signed with the debug key.
+// Applied with `--init-script`, so app/build.gradle stays untouched.
+allprojects { p ->
+    p.plugins.withId('com.android.application') {
+        p.extensions.getByName('androidComponents').finalizeDsl { ext ->
+            ext.defaultConfig.ndk.abiFilters.clear()
+            ext.defaultConfig.ndk.abiFilters.add('x86_64')
+            ext.buildTypes.getByName('release').signingConfig = ext.signingConfigs.getByName('debug')
+        }
+    }
+}

@@ -1,0 +1,75 @@
+name: Audit (emulator)
+
+# Audit harness only. Runs on the audit working branch; never on main or pull requests.
+on:
+  push:
+    branches: ['claude/eloquent-cannon-cgi2a4']
+    paths: ['audit/**', '.github/workflows/audit.yml']
+
+permissions:
+  contents: write   # results go to claude/eloquent-cannon-cgi2a4-results
+
+concurrency:
+  group: audit
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      suites: ${{ steps.s.outputs.suites }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: recursive }
+      - id: s
+        run: echo "suites=$(grep -v '^#' audit/suite.txt | jq -Rcn '[inputs | select(length>0)]')" >> "$GITHUB_OUTPUT"
+      - id: apk
+        uses: actions/cache@v6
+        with:
+          path: apks
+          key: audit-apk-${{ hashFiles('app/**', 'build.gradle', 'gradle.properties', 'audit/audit.init.gradle') }}
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: '17', cache: gradle }
+      - if: steps.apk.outputs.cache-hit != 'true'
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "platforms;android-36" "build-tools;35.0.0" "ndk;27.1.12297006" > /dev/null
+          chmod +x gradlew
+          ./gradlew --init-script audit/audit.init.gradle :app:assembleNonRoot_gameRelease :app:assembleNonRoot_gameDebug --no-daemon --console=plain
+          mkdir -p apks
+          find app/build/outputs/apk -name '*release*.apk' -exec cp {} apks/release.apk \;
+          find app/build/outputs/apk -name '*debug*.apk' -exec cp {} apks/debug.apk \;
+          ls -l apks
+      - uses: actions/upload-artifact@v7
+        with: { name: apks, path: apks, retention-days: 3 }
+
+  suite:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 175
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJson(needs.build.outputs.suites) }}
+    env:
+      OUT: /tmp/audit-out
+      SUITE: ${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: apks, path: apks }
+      - name: Start simulated host
+        run: mkdir -p $OUT; bash audit/host/start.sh 2>&1 | tee $OUT/host-start.log
+      - name: Boot emulator
+        run: bash audit/driver/emu.sh 2>&1 | tee $OUT/emu-boot.log
+      - name: Run suite
+        run: |
+          pip install -q --break-system-packages "uiautomator2>=3.2,<4" pillow
+          cd audit && python3 -u -m suites.run "$SUITE" 2>&1 | tee $OUT/suite.log
+      - name: Collect
+        if: always()
+        run: |
+          adb logcat -d > $OUT/logcat.txt 2>/dev/null; adb logcat -b crash -d > $OUT/crash.txt 2>/dev/null
+          sudo chmod -R a+r $OUT
+          GITHUB_TOKEN=${{ github.token }} bash audit/driver/pushresults.sh "$SUITE"
