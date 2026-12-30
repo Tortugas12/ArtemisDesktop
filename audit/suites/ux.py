@@ -17,9 +17,17 @@ def lib_task():
     m = re.search(r"\bt(\d+)\b", sh("dumpsys activity activities | grep -m1 'DesktopMainActivity'")); return m and m.group(1)
 
 
+SIZES = [("640x480", 160), ("860x640", 160), ("960x640", 160), ("1366x768", 160), ("1920x1080", 160), ("2880x1800", 240), ("3840x2160", 320), ("1080x1920", 240)]
+
+
+def island_sizes():
+    for wh, d in SIZES[:6]:
+        sh(f"wm size {wh}; wm density {d}"); end_stream(); any(launch_link(window="borderless", t=25) or (end_stream(), time.sleep(11), False)[2] for _ in range(4)); kb = Keyboard(); time.sleep(2); kb.short("X"); time.sleep(1); r = audit_screen(f"island-{wh}", d); check(f"ux.island.{wh}", bool(find("^Close$")) and not r["offscreen"] and not r["zero_size"], "island fully usable", str(r)[:1300]); kb.close()
+    sh("wm size reset; wm density reset"); end_stream(); stop(); start(); time.sleep(2); sh(f"am task resize {lib_task()} 270 107 1650 882")
+
+
 def main():
     install(); setup_paired(apps=[[i, n, 0] for i, n in enumerate(["Virtual Desktop", "Steam Big Picture", "Playnite", "Cyberpunk 2077", "Forza Horizon 5", "A Game With A Really Very Long Title That Wraps"], 1)])
-    SIZES = [("640x480", 160), ("860x640", 160), ("960x640", 160), ("1366x768", 160), ("1920x1080", 160), ("2880x1800", 240), ("3840x2160", 320), ("1080x1920", 240)]
 
     def sizes():
         for wh, d in SIZES:
@@ -37,10 +45,6 @@ def main():
         sh("wm size reset; wm density reset; settings put system font_scale 1.0"); stop(); start(); time.sleep(2); sh(f"am task resize {lib_task()} 270 107 1650 882")
     case(sizes)
 
-    def island_sizes():
-        for wh, d in SIZES[:6]:
-            sh(f"wm size {wh}; wm density {d}"); end_stream(); launch_link(window="borderless", t=25); kb = Keyboard(); time.sleep(2); kb.short("X"); time.sleep(1); r = audit_screen(f"island-{wh}", d); check(f"ux.island.{wh}", bool(find("^Close$")) and not r["offscreen"] and not r["zero_size"], "island fully usable", str(r)[:1300]); kb.close()
-        sh("wm size reset; wm density reset"); end_stream(); stop(); start(); time.sleep(2); sh(f"am task resize {lib_task()} 270 107 1650 882")
     case(island_sizes); sh("wm size reset; wm density reset"); end_stream(); stop()
 
     def width_sweep():
