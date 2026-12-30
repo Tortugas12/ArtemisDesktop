@@ -104,6 +104,10 @@ object DesktopLaunchContract {
                 )
             } else null
 
+        if ((width == null) != (height == null)) {
+            return DesktopResult.Failure(DesktopError.UserActionable("Launch link needs both 'width' and 'height', or neither."))
+        }
+
         val fps = parseBoundedInt(params["fps"], "fps", FPS_MIN, FPS_MAX)
             ?: if (params.containsKey("fps") && !params["fps"].isNullOrBlank()) {
                 return DesktopResult.Failure(

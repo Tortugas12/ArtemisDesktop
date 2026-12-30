@@ -31,7 +31,7 @@ def main():
         for pw, ok in (("wrong", 0), ("secret", 1)):
             for i, v in enumerate(("4321", pw)):
                 ed = [x for x in dump() if "EditText" in x.cls]; tap(ed[i]); sh("input keyevent 123 " + "67 " * 12); sh(f"input text {v}"); time.sleep(0.4)
-            click("Pair with OTP|Retry OTP"); w = wait("Virtual Desktop" if ok else "Pairing failed|Incorrect", 25); shot(f"pair-otp-{pw}")
+            click("Pair with OTP|Retry OTP"); w = wait("Virtual Desktop" if ok else "Pairing was refused", 25); shot(f"pair-otp-{pw}")
             check(f"pair.otp_{pw}", bool(w) and A.state()["paired"] == bool(ok), "paired" if ok else "refused with OTP-specific message", w)
         # cancel mid-pair, then pair again
         clear(); grant(); A.do("reset"); start(); wait("Add Host", 25); add_host(HOST_A); click("^Pair Now$", 20); wait(r"^\d{4}$", 8); click("^Cancel$"); time.sleep(1)
@@ -49,10 +49,10 @@ def main():
         check("hosts.gamepad_cycle", s0 != a and a != b, "R1/L1 switches host", (s0, a, b)); g.close()
         B.do("stop"); time.sleep(15); n = find("Audit B"); tap(n[0]); time.sleep(2); shot("hosts-offline"); t = texts()
         check("hosts.unpaired_offline_state", any("Offline" in x for x in t), "offline shown for unreachable unpaired host", t[:20]); B.do("start")
-        removable = find("Remove|Delete|Forget|Unpair")
-        for h in find("Audit B"): sh(f"input swipe {h.c[0]} {h.c[1]} {h.c[0]} {h.c[1]} 900")
-        time.sleep(1); removable += find("Remove|Delete|Forget|Unpair"); shot("hosts-remove")
-        check("hosts.can_remove", bool(removable), "some way to remove a host", removable or "no remove/forget action on click or long-press")
+        h = find("^Audit B$")[0]; sh(f"input swipe {h.c[0]} {h.c[1]} {h.c[0]} {h.c[1]} 900"); time.sleep(1); shot("hosts-remove-menu"); by_press = bool(find("^Remove PC$")); sh("input keyevent 4"); time.sleep(0.6)
+        click("^Options for Audit B$"); time.sleep(0.8); by_menu = bool(find("^Remove PC$")); B.do("stop"); click("^Remove PC$"); w = wait("^Remove Audit B", 5); shot("hosts-remove-confirm"); click("^Cancel$"); time.sleep(1); kept = bool(find("^Audit B$"))
+        click("^Options for Audit B$"); click("^Remove PC$"); wait("^Remove Audit B", 5); click("^Remove$"); time.sleep(2); gone = not find("Audit B"); stop(); start(); time.sleep(8); still = not find("Audit B"); shot("hosts-removed"); B.do("start")
+        check("hosts.can_remove", by_press and by_menu and bool(w) and kept and gone and still and bool(find("^Audit A$")), "long-press and menu, asks first, stays removed", dict(press=by_press, menu=by_menu, asked=bool(w), kept_on_cancel=kept, gone=gone, gone_after_restart=still))
 
         for i in range(4):
             stop(); start(); wait("Audit A", 15); tap(find("^Audit A$")[0]); time.sleep(3); stop(); start(); time.sleep(5); w = bool(find("^Virtual Desktop$")); rec(f"hosts.last_selected_remembered.{i}", "PASS" if w else "FAIL", "reopens on the host used last (A, paired)", [x for x in texts() if "Audit" in x])

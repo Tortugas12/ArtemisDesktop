@@ -88,8 +88,20 @@ data class DesktopPreferences(
     val appModeOverrides: Map<String, AppModeOverride> = emptyMap(),
     val autoResizeOnWindowChange: Boolean = true,
     val appWindowOverrides: Map<String, WindowMode> = emptyMap(),
-    val appVdOverrides: Map<String, Boolean> = emptyMap()
+    val appVdOverrides: Map<String, Boolean> = emptyMap(),
+    val lastHostUuid: String? = null
 ) {
+    /** Forgets everything saved for a removed PC. */
+    fun withoutHost(hostUuid: String): DesktopPreferences {
+        val prefix = "$hostUuid:"
+        return copy(
+            appModeOverrides = appModeOverrides.filterKeys { !it.startsWith(prefix) },
+            appWindowOverrides = appWindowOverrides.filterKeys { !it.startsWith(prefix) },
+            appVdOverrides = appVdOverrides.filterKeys { !it.startsWith(prefix) },
+            lastHostUuid = lastHostUuid.takeIf { it != hostUuid }
+        )
+    }
+
     fun resolveInputMode(app: AppEntry, hint: LaunchModeHint = LaunchModeHint.AUTO): InputMode {
         return when (hint) {
             LaunchModeHint.DESKTOP -> InputMode.DESKTOP_ABSOLUTE

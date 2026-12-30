@@ -265,6 +265,30 @@ public class ComputerManagerService extends Service {
             ComputerManagerService.this.removeComputer(computer);
         }
 
+        /** Saves right away, so a new pairing survives the app being closed. Blocking. */
+        public void saveComputer(ComputerDetails computer) {
+            if (!getLocalDatabaseReference()) {
+                return;
+            }
+            try {
+                dbManager.updateComputer(computer);
+            } finally {
+                releaseLocalDatabaseReference();
+            }
+        }
+
+        /** Finds an added PC by UUID, name or any of its addresses, without using the network. */
+        public ComputerDetails findComputer(String identifier) {
+            synchronized (pollingTuples) {
+                for (PollingTuple tuple : pollingTuples) {
+                    if (tuple.computer.isKnownAs(identifier)) {
+                        return tuple.computer;
+                    }
+                }
+            }
+            return null;
+        }
+
         public void stopPolling() {
             // Just call the unbind handler to cleanup
             ComputerManagerService.this.onUnbind(null);

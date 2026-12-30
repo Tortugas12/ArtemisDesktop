@@ -40,6 +40,7 @@ import dev.tortugas.artemis.desktop.domain.CursorBehavior
 import dev.tortugas.artemis.desktop.domain.DesktopLaunchContract
 import dev.tortugas.artemis.desktop.domain.DesktopLaunchRequest
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
+import dev.tortugas.artemis.desktop.domain.DevicePillStyle
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.LaunchModeHint
@@ -52,7 +53,7 @@ import dev.tortugas.artemis.desktop.ui.theme.NocturneColors
 fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, onUpdate: (DesktopPreferences) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Connected Devices (${devices.devices.size})", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
-        DeviceStatusPills(devices)
+        DeviceStatusPills(devices, DevicePillStyle.FULL)
 
         SettingChipGroup("Default Mode for Desktop Apps", InputMode.entries, prefs.defaultDesktopAppMode, {
             if (it == InputMode.DESKTOP_ABSOLUTE) "Desktop (Captured)" else "Gaming (Captured)"

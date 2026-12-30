@@ -18,7 +18,7 @@ def main():
             ("bad_percent_host", "artemisdesktop://launch?host=%", 1), ("bad_percent_hex", "artemisdesktop://launch?host=%zz&app=a", 1),
             ("no_host", "artemisdesktop://launch?app=a", 1), ("no_app", f"artemisdesktop://launch?host={HOST_A}", 1),
             ("bad_mode", L("app=2&mode=zzz"), 1), ("bad_window", L("app=2&window=tiny"), 1), ("bad_vd", L("app=2&vd=maybe"), 1),
-            ("bad_width", L("app=2&width=1&height=1"), 1), ("bad_fps", L("app=2&fps=9999"), 1)]:
+            ("bad_width", L("app=2&width=1&height=1"), 1), ("width_only", L("app=2&width=1280"), 1), ("height_only", L("app=2&height=720"), 1), ("bad_fps", L("app=2&fps=9999"), 1)]:
             for start_kind in ("cold", "warm"):
                 stop(); clear_logs()
                 if start_kind == "warm": start(); time.sleep(2)
@@ -39,7 +39,6 @@ def main():
             ("vd_true", "app=1&vd=true", "virtualDisplay=1", lambda r: r["virtualDisplay"] == "1"),
             ("vd_false", "app=1&vd=false", "virtualDisplay=0", lambda r: r["virtualDisplay"] == "0"),
             ("size", "app=1&width=1280&height=720", "mode 1280x720", lambda r: r["mode"].startswith("1280x720x")),
-            ("width_only", "app=1&width=1280", "width honoured or rejected", lambda r: r["mode"].startswith("1280x")),
             ("fps60", "app=1&width=1280&height=720&fps=60", "mode ends x60", lambda r: r["mode"].endswith("x60")),
             ("fps30", "app=1&width=1280&height=720&fps=30", "mode ends x30", lambda r: r["mode"].endswith("x30"))]:
             end_stream(); fire(L(q)); t = time.time()
@@ -68,6 +67,16 @@ def main():
             r = last_launch()
             check(f"deeplink.{name}", "FATAL" not in crashes() and not (r and r.get("appid") in ("0", "424242")), "clear error, nothing launched", dict(sent=r and r.get("appid"), toast=msg, ui=texts(None)[:12]))
     case(unknown_targets)
+
+    def prompt():
+        web = " --eu android.intent.extra.REFERRER https://example.com"
+        for name, extra, answer in (("from_web_cancel", web, "^Cancel$"), ("from_web_launch", web, "^Launch$"), ("browsable_back", " -c android.intent.category.BROWSABLE", None)):
+            end_stream(); stop(); clear_logs(); sh(f"am start -a android.intent.action.VIEW -d '{L('app=1')}'" + extra); w = wait("Start a stream", 15); time.sleep(3); shot(f"deeplink-prompt-{name}"); t = texts(None)[:8]; early = last_launch()
+            if answer: click(answer)
+            else: sh("input keyevent 4")
+            time.sleep(12); r = last_launch(); want = name == "from_web_launch"
+            check(f"deeplink.prompt.{name}", bool(w) and not early and bool(r) == want and "FATAL" not in crashes(), "asks first; starts only after Launch", dict(prompt=t, before_answer=bool(early), started=bool(r)))
+    case(prompt)
 
     def return_pkg():
         for pref in (True, False):

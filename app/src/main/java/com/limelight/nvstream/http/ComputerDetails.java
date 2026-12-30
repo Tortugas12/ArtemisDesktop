@@ -99,6 +99,19 @@ public class ComputerDetails {
         update(details);
     }
 
+    /** True if the text is this PC's UUID, name, or one of its addresses (with or without the port). */
+    public boolean isKnownAs(String identifier) {
+        if (identifier.equalsIgnoreCase(uuid) || identifier.equalsIgnoreCase(name)) {
+            return true;
+        }
+        for (AddressTuple tuple : new AddressTuple[] {activeAddress, localAddress, manualAddress, remoteAddress, ipv6Address}) {
+            if (tuple != null && (identifier.equalsIgnoreCase(tuple.address) || identifier.equalsIgnoreCase(tuple.toString()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public int guessExternalPort() {
         if (externalPort != 0) {
             return externalPort;
