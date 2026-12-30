@@ -110,8 +110,9 @@ def main():
         cut = lambda a: subprocess.run(f"sudo iptables -{a} OUTPUT -d {HOST_A} -j DROP", shell=True)
         end_stream(); start(); wait("^Virtual Desktop$", 20); r = []
         for i in range(3):
-            tap(find("^Virtual Desktop$")[0]); time.sleep(1); b = (find("^(Launch|Resume) Virtual Desktop$") or [None])[-1]
-            sh("input keyevent 3"); time.sleep(3); cut("I"); start(); b and tap(b); time.sleep(0.7); w = bool(find("Waiting for the PC")); shot(f"launch-while-checking-{i}"); cut("D"); r.append((bool(b), w, wait_stream(45))); end_stream(); start(); wait("^Virtual Desktop$", 20)
+            tap(find("^Virtual Desktop$")[0]); time.sleep(1)
+            sh("input keyevent 3"); time.sleep(3); cut("I"); start(); b = (find("^(Launch|Resume) Virtual Desktop$") or [None])[-1]; b and tap(b); time.sleep(0.7);  # the window can come back elsewhere
+            w = bool(find("Waiting for the PC")); shot(f"launch-while-checking-{i}"); cut("D"); r.append((bool(b), w, wait_stream(45))); end_stream(); start(); wait("^Virtual Desktop$", 20)
         check("launch.waits_for_pc_check", all(x[0] and x[2] for x in r) and any(x[1] for x in r), "the launch waits for the PC, then the stream starts", f"(button found, showed waiting, video)={r}")
     case(launch_while_checking)
 
