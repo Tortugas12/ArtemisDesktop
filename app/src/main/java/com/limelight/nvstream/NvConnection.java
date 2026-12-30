@@ -12,6 +12,7 @@ import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
 import android.net.RouteInfo;
 import android.os.Build;
+import android.os.SystemClock;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -51,6 +52,7 @@ public class NvConnection {
     private String uniqueId;
     private ConnectionContext context;
     private static final Semaphore connectionAllowed = new Semaphore(1);
+    private static final UnfinishedLaunch unfinishedLaunch = new UnfinishedLaunch();
     private final ConnectionPermit permit = new ConnectionPermit(connectionAllowed);
     private final boolean isMonkey;
     private final Context appContext;
@@ -416,11 +418,17 @@ public class NvConnection {
                         return;
                     }
                     try {
+                        if (!waitForUnfinishedLaunch()) {
+                            return;
+                        }
                         if (!startApp()) {
                             retry = context.connListener.stageFailed(appName, 0, 0);
                             if (!retry) {
                                 return;
                             }
+                        }
+                        else {
+                            unfinishedLaunch.onAccepted(context.serverAddress.address, SystemClock.elapsedRealtime());
                         }
                         context.connListener.stageComplete(appName);
                     } catch (HostHttpResponseException e) {
@@ -501,9 +509,27 @@ public class NvConnection {
                         permit.release();
                         return;
                     }
+                    unfinishedLaunch.onConnected();
                 }
             }
         }).start();
+    }
+
+    /** False if this connection was cancelled in the meantime. */
+    private boolean waitForUnfinishedLaunch() {
+        boolean logged = false;
+        while (!permit.isCancelled()) {
+            long remainingMs = unfinishedLaunch.remainingMs(context.serverAddress.address, SystemClock.elapsedRealtime());
+            if (remainingMs == 0) {
+                return true;
+            }
+            if (!logged) {
+                logged = true;
+                LimeLog.info("Waiting " + remainingMs + " ms for the PC to drop the previous launch");
+            }
+            SystemClock.sleep(Math.min(remainingMs, 100));
+        }
+        return false;
     }
 
     public void sendExecServerCmd(final int cmdId) {
