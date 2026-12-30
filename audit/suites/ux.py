@@ -39,9 +39,22 @@ def main():
 
     def island_sizes():
         for wh, d in SIZES[:6]:
-            sh(f"wm size {wh}; wm density {d}"); end_stream(); launch(window="borderless", t=25); kb = Keyboard(); kb.short("X"); time.sleep(1); r = audit_screen(f"island-{wh}", d); check(f"ux.island.{wh}", bool(find("^Close$")) and not r["offscreen"] and not r["zero_size"], "island fully usable", str(r)[:1300]); kb.close()
+            sh(f"wm size {wh}; wm density {d}"); end_stream(); launch_link(window="borderless", t=25); kb = Keyboard(); time.sleep(2); kb.short("X"); time.sleep(1); r = audit_screen(f"island-{wh}", d); check(f"ux.island.{wh}", bool(find("^Close$")) and not r["offscreen"] and not r["zero_size"], "island fully usable", str(r)[:1300]); kb.close()
         sh("wm size reset; wm density reset"); end_stream(); stop(); start(); time.sleep(2); sh(f"am task resize {lib_task()} 270 107 1650 882")
-    case(island_sizes)
+    case(island_sizes); sh("wm size reset; wm density reset"); end_stream(); stop()
+
+    def width_sweep():
+        """Every library window width: are there app cards and a usable search box?"""
+        for pad in (False, True):
+            stop(); start_lib(); g = Gamepad() if pad else None; time.sleep(1); r = {}
+            if g: g.dpad(1, 0)
+            for w in (420, 500, 580, 660, 700, 780, 860, 900, 940, 960, 980, 1000, 1030, 1060, 1100, 1160, 1240, 1380):
+                sh(f"am task resize {lib_task()} 100 100 {100 + w} 860"); time.sleep(1.5); ns = dump(); e = [n for n in ns if "EditText" in n.cls]; cards = [n for n in ns if n.text == "Virtual Desktop" and n.size[1] > 8]; r[w] = (e[0].size[0] if e else 0, len(cards) and max(n.size[0] for n in cards))
+                if not e or e[0].size[0] < 90 or not find("Steam Big Picture|Playnite", ns): r[w] += ("BROKEN",); shot(f"sweep-{'pad' if pad else 'mouse'}-{w}")
+            print("SWEEP", pad, r); check(f"ux.width_sweep.{'gamepad' if pad else 'mouse'}", not [w for w in r if len(r[w]) > 2], "app cards and a search box at least 90 dp wide", {w: v for w, v in r.items() if len(v) > 2})
+            if g: g.close()
+        sh(f"am task resize {lib_task()} 270 107 1650 882")
+    case(width_sweep)
 
     def keyboard_only():
         start(); time.sleep(3); kb = Keyboard(); seen = []

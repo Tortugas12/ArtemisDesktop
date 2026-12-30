@@ -46,6 +46,16 @@ def main():
         shot("pointer-released"); m.move(200, 150); m.btn(); time.sleep(1); w = "ointer" in sh("dumpsys input | grep -i pointercapture"); t = time.time(); m.move(20, 0); m.move(20, 0); time.sleep(1); check("pointer.click_recaptures", rel_sum(t, 0) != 0, "motion resumes after click", rel_sum(t, 0)); kb.close(); m.close()
     case(mouse)
 
+    def mouse_rates():
+        """Same distance at different report rates, with the emulator's own kernel events as the control."""
+        r = {}
+        for ms in (100, 16, 8, 1):
+            n = 40 if ms == 100 else 300; m = Mouse(); time.sleep(1.5); ctl = subprocess.Popen(["adb", "shell", f"timeout {int(n * ms / 1000) + 5} getevent -q"], stdout=subprocess.PIPE, text=True); time.sleep(1); t = time.time()
+            for _ in range(n): m.move(10, 0); m.delay(ms)
+            out = ctl.communicate(timeout=60)[0]; time.sleep(1); kern = sum(int(x.split()[-1], 16) for x in out.splitlines() if re.search(r"0002 0000 0000000a$", x)); r[f"{ms}ms"] = dict(sent=n * 10, kernel=kern, host=rel_sum(t, 0)); m.close()
+        print("RATES", r); check("mouse.no_motion_lost_at_any_rate", all(v["host"] >= 0.9 * v["kernel"] for v in r.values()), "host gets at least 90% of the distance", r)
+    case(mouse_rates)
+
     def sensitivity():
         out = {}
         for s in (0.15, 1.0, 2.5):
@@ -64,9 +74,11 @@ def main():
 
     def pads():
         end_stream(); launch(window="borderless"); t = time.time(); g = [Gamepad(i) for i in range(4)]; time.sleep(2)
-        for x in g: x.press("A")
-        time.sleep(1.5); devs = {e["dev"] + str(i) for i, e in enumerate(host_events(t)) if e["type"] == 1 and e["code"] == 304 and e["value"]}; added = [e["dev"] for e in host_events(t) if e["type"] == "ADDED"]
-        check("gamepad.four_at_once", len(devs) == 4, "4 A-presses on host", (len(devs), added)); g[0].close(); time.sleep(2); t = time.time(); g[1].press("B"); time.sleep(0.8); check("gamepad.hot_unplug", any(e.get("code") == 305 for e in host_events(t)), "others keep working", len(host_events(t)))
+        for _ in range(3):
+            for x in g: x.press("A")
+            time.sleep(0.7)
+        time.sleep(1.5); devs = [e["dev"] for e in host_events(t) if e["type"] == 1 and e["code"] == 304 and e["value"]]; added = [e["dev"] for e in host_events(t) if e["type"] == "ADDED"]
+        check("gamepad.four_at_once", len(devs) >= 8, "4 pads x 3 A-presses on host (first may precede my listener)", (len(devs), added)); g[0].close(); time.sleep(2); t = time.time(); g[1].press("B"); time.sleep(0.8); check("gamepad.hot_unplug", any(e.get("code") == 305 for e in host_events(t)), "others keep working", len(host_events(t)))
         n = Gamepad(9); time.sleep(1); t = time.time(); n.press("X"); time.sleep(0.8); check("gamepad.hot_plug", bool(host_events(t)), "new pad works", len(host_events(t))); n.press("START", "SELECT"); time.sleep(1); shot("gamepad-island"); check("gamepad.start_select_opens_island", bool(find("^Disconnect$")), "Command Island", texts()[:6])
         f0 = [x for x in dump() if x.a.get("focused") == "true"]; n.dpad(1, 0); n.dpad(1, 0); f1 = [x for x in dump() if x.a.get("focused") == "true"]; shot("gamepad-island-nav"); check("gamepad.can_navigate_island", str(f0) != str(f1), "D-pad moves focus in island", (f0, f1))
         for x in g[1:] + [n]: x.close()
@@ -75,13 +87,13 @@ def main():
     def meta():
         """UiAutomation suppresses accessibility services, so checks here use adb and host events only."""
         for svc in (False, True):
-            end_stream(); sh(f"settings put secure enabled_accessibility_services {SVC if svc else '\"\"'}; settings put secure accessibility_enabled {int(svc)}"); tag = "svc_on" if svc else "svc_off"
+            end_stream(); ui_stop(); sh(f"settings put secure enabled_accessibility_services {SVC if svc else '\"\"'}; settings put secure accessibility_enabled {int(svc)}"); tag = "svc_on" if svc else "svc_off"
             for mode in ("desktop", "gaming"):
                 for win in ("borderless", "windowed"):
-                    end_stream(); ui_stop(); launch(window=win, mode=mode); kb = Keyboard(); time.sleep(1); bound = "KeyboardAccessibilityService" in sh("dumpsys accessibility | grep -i -A3 'Bound services'")
+                    end_stream(); ui_stop(); launch(window=win, mode=mode); ui_stop(); time.sleep(4); kb = Keyboard(); time.sleep(1); acc = sh("dumpsys accessibility"); open(f"{OUT}/accessibility-{tag}-{mode}-{win}.txt", "w").write(acc); bound = bool(re.search(r"Bound services:\{[^}]*(Artemis|Keyboard)", acc))
                     for name, ks in (("solo", ("LMETA",)), ("combo", ("LMETA", "E"))):
                         t = time.time(); kb.chord(*ks); time.sleep(1.2); k = key_events(t); host = any(c in (125, 126) and v for c, v in k); still = in_stream() and "Launcher" not in focus() and PKG in focus()
-                        want = mode == "desktop"; shot(f"meta-{tag}-{mode}-{win}-{name}")
+                        want = mode == "desktop" and svc; shot(f"meta-{tag}-{mode}-{win}-{name}")
                         check(f"meta.{tag}.{mode}.{win}.{name}", host == want and (still or not svc), f"to host={want}, stays in stream", f"host={host} focus_kept={still} bound={bound} {focus()[-90:]}"); sh("input keyevent 4") if not still else None
                         if not still: sh(f"am start -n {PKG}/com.limelight.Game"); time.sleep(1.5)
                     if mode == "desktop" and win == "windowed":
