@@ -30,7 +30,7 @@ def main():
         A.set(otp="4321", passphrase="secret"); ed = [x for x in dump() if "EditText" in x.cls]
         for pw, ok in (("wrong", 0), ("secret", 1)):
             for i, v in enumerate(("4321", pw)):
-                ed = [x for x in dump() if "EditText" in x.cls]; tap(ed[i]); sh("input keyevent 123 " + "67 " * 12); sh(f"input text {v}"); time.sleep(0.4)
+                ed = [x for x in dump() if "EditText" in x.cls][-2:]; tap(ed[i]); sh("input keyevent 123 " + "67 " * 12); sh(f"input text {v}"); time.sleep(0.4)
             click("Pair with OTP|Retry OTP"); w = wait("Virtual Desktop" if ok else "Pairing was refused", 25); shot(f"pair-otp-{pw}")
             check(f"pair.otp_{pw}", bool(w) and A.state()["paired"] == bool(ok), "paired" if ok else "refused with OTP-specific message", w)
         # cancel mid-pair, then pair again

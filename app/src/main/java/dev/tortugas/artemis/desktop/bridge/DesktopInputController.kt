@@ -16,6 +16,7 @@ import com.limelight.ui.StreamContainer
 import dev.tortugas.artemis.desktop.domain.CursorBehavior
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
+import dev.tortugas.artemis.desktop.domain.HeldKeys
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.IslandGamepadRouter
@@ -38,6 +39,7 @@ class DesktopInputController(
     private val onPointerRecapturedByClick: () -> Unit = {}
 ) {
     private val pointerHelper = PointerDispatchHelper()
+    private val heldKeys = HeldKeys<Pair<Short, Byte>>()
     private var overlayOpen = false
     private var hasWindowFocus = game.hasWindowFocus()
     private val gamepadRouter = IslandGamepadRouter(KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_B)
@@ -71,13 +73,14 @@ class DesktopInputController(
 
     fun onOverlayVisibilityChanged(visible: Boolean, prefs: DesktopPreferences) {
         overlayOpen = visible
+        if (visible) releaseHeldKeys()
         updateCaptureAndCursor(prefs)
     }
 
     fun onWindowFocusChanged(hasFocus: Boolean, prefs: DesktopPreferences) {
         hasWindowFocus = hasFocus
         if (hasFocus) updateCaptureAndCursor(prefs)
-        else { pointerHelper.reset(); onCaptureStateChanged(false) }
+        else { pointerHelper.reset(); releaseHeldKeys(); onCaptureStateChanged(false) }
     }
 
     private fun updateCaptureAndCursor(prefs: DesktopPreferences) {
@@ -205,6 +208,9 @@ class DesktopInputController(
 
     fun handleKeyEvent(event: KeyEvent, prefs: DesktopPreferences): Boolean {
         hardwareMonitor.reportInputEvent(event)
+        // First: a keyboard that was just unplugged has no device any more and would pass for a controller
+        if (event.action == KeyEvent.ACTION_UP) heldKeys.onUp(event.keyCode)?.let { (key, flags) ->
+            conn?.sendKeyboardInput(key, KeyboardPacket.KEY_UP, buildPacketModifiers(event), flags); return true }
         if (ControllerHandler.isGameControllerDevice(event.device)) {
             onGamepadActivity()
             val route = gamepadRouter.onButton(event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount > 0, overlayOpen)
@@ -250,6 +256,7 @@ class DesktopInputController(
         }
         if (isDown && event.repeatCount > 0) return true
         val flags: Byte = if (translator.hasNormalizedMapping(event.keyCode, event.deviceId)) 0 else MoonBridge.SS_KBE_FLAG_NON_NORMALIZED.toByte()
+        if (isDown) heldKeys.onDown(event.keyCode, translated to flags)
         connection.sendKeyboardInput(translated, if (isDown) KeyboardPacket.KEY_DOWN else KeyboardPacket.KEY_UP, buildPacketModifiers(event), flags)
         return true
     }
@@ -271,16 +278,11 @@ class DesktopInputController(
         return mod.toByte()
     }
 
-    private fun flushMetaKeys(connection: NvConnection) {
-        connection.sendKeyboardInput(0x5B.toShort(), KeyboardPacket.KEY_UP, 0.toByte(), 0.toByte())
-        connection.sendKeyboardInput(0x5C.toShort(), KeyboardPacket.KEY_UP, 0.toByte(), 0.toByte())
-    }
-
-    private fun flushHostModifiers(connection: NvConnection) {
-        for (vk in MODIFIER_VKS) {
-            connection.sendKeyboardInput(vk, KeyboardPacket.KEY_UP, 0.toByte(), 0.toByte())
-        }
-    }
+    private fun releaseHeldKeys() = heldKeys.releaseAll().forEach { (key, flags) -> conn?.sendKeyboardInput(key, KeyboardPacket.KEY_UP, 0.toByte(), flags) }
+    private fun flushMetaKeys(connection: NvConnection) =
+        listOf(0x5B, 0x5C).forEach { connection.sendKeyboardInput(it.toShort(), KeyboardPacket.KEY_UP, 0.toByte(), 0.toByte()) }
+    private fun flushHostModifiers(connection: NvConnection) =
+        MODIFIER_VKS.forEach { connection.sendKeyboardInput(it, KeyboardPacket.KEY_UP, 0.toByte(), 0.toByte()) }
 
     companion object {
         private const val STICK_AT_REST = 0.15f

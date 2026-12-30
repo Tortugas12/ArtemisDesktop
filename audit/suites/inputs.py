@@ -112,4 +112,13 @@ def main():
         for x in g[1:] + [n]: x.close()
     case(pads)
 
+    def held_keys():
+        """A key held down must be released on the PC when its keyboard disconnects or the Command Island opens."""
+        def w(t): return [v for c, v in key_events(t) if c == 17]
+        end_stream(); launch(window="borderless"); kb = Keyboard(); time.sleep(2); t = time.time(); kb.key("W", 1); time.sleep(1); kb.close(); time.sleep(2); r = w(t)
+        check("keys.released_when_keyboard_disconnects", r[:1] == [1] and r[-1] == 0, "W goes down, then up", r)
+        kb = Keyboard(); time.sleep(2); t = time.time(); kb.key("W", 1); time.sleep(1); kb.short("X"); time.sleep(2); r = w(t); opened = bool(find("^Disconnect$")); kb.key("W", 0); kb.short("X"); time.sleep(1); t = time.time(); kb.key("W", 1); time.sleep(0.3); kb.key("W", 0); time.sleep(1); again = w(t); kb.close()
+        check("keys.released_when_island_opens", opened and r[:1] == [1] and r[-1] == 0 and again == [1, 0], "W is released, and types normally afterwards", dict(opened=opened, held=r, after=again))
+    case(held_keys)
+
     crash_check("inputs")
