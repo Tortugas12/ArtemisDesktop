@@ -5,13 +5,13 @@
 
 ## Verdict
 
-**All 43 findings have been worked on, and none of them still fails on the emulator.** In the last run of each of the 20 test groups, 428 checks passed and none failed. Another 21 are measurements or notes with no pass mark. All 145 unit tests and lint pass.
+**All 43 findings have been worked on, and none of them still fails on the emulator.** In the last run of each of the 22 test groups, 430 checks passed and none failed. Another 21 are measurements or notes with no pass mark. All 145 unit tests and lint pass.
 
 The original two crashes no longer happen. Testing the fixes also turned up more problems, including a freeze of about 20 seconds from one key press. Those are fixed too.
 
 **Still unproven:** everything here ran on an emulator with a simulated PC. Snapdragon decoding, HDR, 120 Hz and real Vibepollo need your Googlebook; the checklist is below.
 
-**2-hour soak:** running; this report will be updated with the result.
+**2-hour soak: passed.** One stream ran for 120 minutes with no crash, freeze or dropout, and memory grew by 1 MB. It ran at 1080p60 with nobody using the keyboard or mouse, and didn't measure picture or sound quality. The picture was still live at the end, with a "Slow connection to PC" warning on screen. The emulator only manages about 13 frames a second, so check on your Googlebook whether that warning appears.
 
 | Area | Before | Now |
 |---|---|---|
@@ -124,9 +124,11 @@ The original two crashes no longer happen. Testing the fixes also turned up more
 | PC software killed | Clear end | "Connection lost" after 11 s |
 | 18,000 random events | Froze once in each of 2 runs | No freeze or crash |
 | Rotation, density, language, dark mode, low memory, process death | Pass | Pass |
-| **2-hour soak** | Not run | Running |
+| **2-hour soak** | Not run | Pass: one unbroken stream; memory 60 to 61 MB, processor use steady at 18 to 19% of a core |
 
-## Performance (emulator; for comparing with later runs only)
+## Performance
+
+Measured on the emulator, so only useful for comparing with later runs.
 
 | Measure | Before | Now |
 |---|---|---|
@@ -189,5 +191,5 @@ Snapdragon decoding, ULL, HDR, 120 Hz, Wi-Fi, battery and heat; real Vibepollo a
 
 ## Evidence and rerunning
 
-- Screenshots, device logs and host logs are on the `claude/eloquent-cannon-cgi2a4-results` branch, under `runs/<run>/<suite>/`. The final results are in runs 18 to 26.
+- Screenshots, device logs and host logs are on the `claude/eloquent-cannon-cgi2a4-results` branch, under `runs/<run>/<suite>/`. The final results are in runs 18 to 27; run 27 is the soak.
 - To rerun, list suites from `audit/suites/` in `audit/suite.txt`, one per line, and push.
