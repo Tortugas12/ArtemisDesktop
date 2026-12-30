@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -136,8 +137,10 @@ class DesktopLaunchTrampolineActivity : Activity() {
         val sender = callingPackage
             ?: (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) launchedFromPackage else null)
             ?: referrer?.takeIf { it.scheme == "android-app" }?.host
-        val homeApps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
-            .mapTo(mutableSetOf()) { it.activityInfo.packageName }
+        // Only the home app in use: any app can declare that it is one
+        val homeApps = setOfNotNull(
+            packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        )
         val ask = LaunchLinkPolicy.needsConfirmation(sender, packageName, homeApps, intent.hasCategory(Intent.CATEGORY_BROWSABLE), claim)
         LimeLog.info("Launch link from ${sender ?: "an unknown app"}: ${if (ask) "asking first" else "starting"}")
         return ask

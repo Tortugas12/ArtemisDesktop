@@ -1504,8 +1504,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         try {
             // If we don't have an input buffer index yet, fetch one now
-            while (nextInputBufferIndex < 0 && !stopping) {
+            // Leave when a recovery is requested, because it waits for this thread too
+            while (nextInputBufferIndex < 0 && !stopping && codecRecoveryType.get() == CR_RECOVERY_TYPE_NONE) {
                 nextInputBufferIndex = videoDecoder.dequeueInputBuffer(10000);
+                if (nextInputBufferIndex < 0) {
+                    // Every buffer is full, so the decoder still has work even if no new frame gets in
+                    stallDetector.onInput(System.nanoTime());
+                }
             }
 
             // Get the backing ByteBuffer for the input buffer index

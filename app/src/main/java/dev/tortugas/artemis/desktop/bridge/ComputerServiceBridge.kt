@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.os.SystemClock
 import com.limelight.LimeLog
 import com.limelight.binding.crypto.AndroidCryptoProvider
 import com.limelight.computers.ComputerManagerListener
@@ -30,7 +31,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
 
 class ComputerServiceBridge internal constructor(
     private val context: Context,
@@ -50,7 +50,7 @@ class ComputerServiceBridge internal constructor(
     private val removedUuids = mutableSetOf<String>()
     private val appsRequestedFor = mutableSetOf<String>()
     private var hostChosen = false
-    private val isConnecting = AtomicBoolean(false)
+    private var lastLaunchMs: Long? = null // Stops a double click from launching twice
     private var binder: ComputerManagerService.ComputerManagerBinder? = null
     private var readyJob: Job? = null
     private var pairJob: Job? = null
@@ -93,7 +93,6 @@ class ComputerServiceBridge internal constructor(
     }
 
     fun bindAndStart() {
-        isConnecting.set(false)
         if (!bound) {
             bound = true
             context.bindService(Intent(context, ComputerManagerService::class.java), serviceConnection, Context.BIND_AUTO_CREATE)
@@ -112,7 +111,7 @@ class ComputerServiceBridge internal constructor(
         }
     }
 
-    fun resetConnectGuard() = isConnecting.set(false)
+    fun showError(error: DesktopError) { _state.value = _state.value.copy(error = error) }
     fun clearError() { _state.value = _state.value.copy(error = null) }
 
     fun selectHost(uuid: String) {
@@ -265,14 +264,15 @@ class ComputerServiceBridge internal constructor(
         modeOverride: LaunchModeHint = LaunchModeHint.AUTO, windowOverride: WindowMode? = null,
         virtualDisplayOverride: Boolean? = null, returnPackage: String? = null
     ): DesktopResult<Unit> {
-        if (!isConnecting.compareAndSet(false, true)) return DesktopResult.Failure(DesktopError.Retryable("Session launch already in progress."))
+        val now = SystemClock.elapsedRealtime()
+        if (lastLaunchMs?.let { now - it < 1500 } == true) return DesktopResult.Success(Unit)
         val cmBinder = binder
         val details = rawDetails[app.hostUuid] ?: cmBinder?.getComputer(app.hostUuid)
         if (cmBinder == null || details == null || details.activeAddress == null) {
-            isConnecting.set(false)
             return DesktopResult.Failure(DesktopError.Retryable("Host is offline or not ready yet."))
         }
         return try {
+            lastLaunchMs = now
             _state.value = _state.value.copy(lastSessionHostUuid = app.hostUuid, lastSessionAppId = app.appId)
             StreamLauncher.launch(
                 activity, details, cmBinder, app, prefs,
@@ -280,7 +280,7 @@ class ComputerServiceBridge internal constructor(
             )
             DesktopResult.Success(Unit)
         } catch (ex: Exception) {
-            isConnecting.set(false)
+            lastLaunchMs = null
             DesktopResult.Failure(DesktopError.Retryable("Could not start the stream: ${describeHostFailure(ex)}.", ex))
         }
     }

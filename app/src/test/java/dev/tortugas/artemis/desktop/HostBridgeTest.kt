@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,7 +119,23 @@ class HostBridgeTest {
     @Test
     fun `a known PC is found by id, name or address`() {
         val d = pc("a")
-        for (id in listOf("A", "pc a", "192.168.1.50", "192.168.1.50:47989")) assertTrue(id, d.isKnownAs(id))
-        assertFalse(d.isKnownAs("192.168.1.5"))
+        for (id in listOf("A", "pc a", "192.168.1.50", "192.168.1.50:47989")) assertEquals(id, d, ComputerDetails.find(listOf(d), id))
+        assertNull(ComputerDetails.find(listOf(d), "192.168.1.5"))
+    }
+
+    @Test
+    fun `an address never opens a different PC than the one using it`() {
+        fun at(id: String, port: Int, isOnline: Boolean) = ComputerDetails().apply {
+            uuid = id; name = id
+            manualAddress = ComputerDetails.AddressTuple("192.168.1.50", port)
+            state = if (isOnline) ComputerDetails.State.ONLINE else ComputerDetails.State.OFFLINE
+            activeAddress = if (isOnline) manualAddress else null
+        }
+        val second = at("second", 48989, true); val main = at("main", 47989, true); val stale = at("stale", 47989, false)
+        assertEquals(main, ComputerDetails.find(listOf(second, main), "192.168.1.50"))
+        assertEquals(second, ComputerDetails.find(listOf(main, second), "192.168.1.50:48989"))
+        assertNull(ComputerDetails.find(listOf(second), "192.168.1.50"))
+        assertEquals(main, ComputerDetails.find(listOf(stale, main), "192.168.1.50"))
+        assertNull(ComputerDetails.find(listOf(stale, at("stale2", 47989, false)), "192.168.1.50"))
     }
 }

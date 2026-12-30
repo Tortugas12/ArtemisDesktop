@@ -90,7 +90,8 @@ class DesktopMainActivity : ComponentActivity() {
                     onOpenDiagnostics = { showDiagnosticsModal = true },
                     onOpenLogs = { showLogsModal = true },
                     onLaunchApp = { app, modeHint, winOverride, vdOverride ->
-                        computerBridge.launchApp(this, app, prefs, modeHint, winOverride, virtualDisplayOverride = vdOverride)
+                        val result = computerBridge.launchApp(this, app, prefs, modeHint, winOverride, virtualDisplayOverride = vdOverride)
+                        if (result is DesktopResult.Failure) computerBridge.showError(result.error)
                     },
                     onQuitRunningApp = { computerBridge.quitRunningApp(it.uuid) },
                     onSaveAppDefaults = { app, inputMode, targetWindowMode, virtualDisplay ->
@@ -189,7 +190,6 @@ class DesktopMainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        computerBridge.resetConnectGuard()
         maybeRefreshSelectedHostState()
     }
 

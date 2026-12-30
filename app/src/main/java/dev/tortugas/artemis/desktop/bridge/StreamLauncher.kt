@@ -58,6 +58,7 @@ internal object StreamLauncher {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         intent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, mode.name)
         intent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, window.name)
+        options.fps?.let { intent.putExtra(DesktopSessionHost.EXTRA_FPS, it) }
         options.returnPackage?.takeIf { it.isNotBlank() }?.let { intent.putExtra(DesktopSessionHost.EXTRA_RETURN_PACKAGE, it) }
         activity.startActivity(intent, if (window == WindowMode.WINDOWED) windowedOptions(activity, saved) else null)
     }

@@ -292,6 +292,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         private const val WINDOW_SETTLE_TIMEOUT_MS = 8000L
         const val EXTRA_DESKTOP_MODE = "dev.tortugas.artemis.desktop.EXTRA_DESKTOP_MODE"
         const val EXTRA_WINDOW_MODE = "dev.tortugas.artemis.desktop.EXTRA_WINDOW_MODE"
+        const val EXTRA_FPS = "dev.tortugas.artemis.desktop.EXTRA_FPS"
         const val EXTRA_RETURN_PACKAGE = "dev.tortugas.artemis.desktop.EXTRA_RETURN_PACKAGE"
         const val EXTRA_IS_RESIZE_RECONNECT = "dev.tortugas.artemis.desktop.EXTRA_IS_RESIZE_RECONNECT"
     }

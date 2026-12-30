@@ -99,17 +99,37 @@ public class ComputerDetails {
         update(details);
     }
 
-    /** True if the text is this PC's UUID, name, or one of its addresses (with or without the port). */
-    public boolean isKnownAs(String identifier) {
-        if (identifier.equalsIgnoreCase(uuid) || identifier.equalsIgnoreCase(name)) {
-            return true;
+    /**
+     * The PC with this UUID, name or address. An address without a port means the default port. The address in use
+     * counts before saved ones, which may be out of date. Null if several PCs were saved with it: only asking
+     * the address tells which one answers there now.
+     */
+    public static ComputerDetails find(Iterable<ComputerDetails> computers, String identifier) {
+        for (ComputerDetails computer : computers) {
+            if (identifier.equalsIgnoreCase(computer.uuid)) return computer;
         }
-        for (AddressTuple tuple : new AddressTuple[] {activeAddress, localAddress, manualAddress, remoteAddress, ipv6Address}) {
-            if (tuple != null && (identifier.equalsIgnoreCase(tuple.address) || identifier.equalsIgnoreCase(tuple.toString()))) {
-                return true;
+        for (ComputerDetails computer : computers) {
+            if (identifier.equalsIgnoreCase(computer.name)) return computer;
+        }
+        for (ComputerDetails computer : computers) {
+            if (computer.state == State.ONLINE && isAt(computer.activeAddress, identifier)) return computer;
+        }
+        ComputerDetails match = null;
+        for (ComputerDetails computer : computers) {
+            for (AddressTuple tuple : new AddressTuple[] {computer.activeAddress, computer.localAddress,
+                    computer.manualAddress, computer.remoteAddress, computer.ipv6Address}) {
+                if (!isAt(tuple, identifier) || match == computer) continue;
+                if (match != null) return null;
+                match = computer;
             }
         }
-        return false;
+        return match;
+    }
+
+    private static boolean isAt(AddressTuple tuple, String identifier) {
+        if (tuple == null) return false;
+        return identifier.equalsIgnoreCase(tuple.toString())
+                || (tuple.port == NvHTTP.DEFAULT_HTTP_PORT && identifier.equalsIgnoreCase(tuple.address));
     }
 
     public int guessExternalPort() {

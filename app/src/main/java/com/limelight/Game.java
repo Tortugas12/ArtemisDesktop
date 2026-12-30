@@ -245,6 +245,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private WifiManager.WifiLock lowLatencyWifiLock;
 
     private boolean connectedToUsbDriverService = false;
+    private boolean usbDriverServiceBound = false;
     private ServiceConnection usbDriverServiceConnection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName componentName, IBinder iBinder) {
@@ -360,6 +361,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         // Read the stream preferences
         prefConfig = PreferenceConfiguration.readPreferences(this);
+        if (getIntent().hasExtra(DesktopSessionHost.EXTRA_FPS)) { // Set by a launch link
+            prefConfig.fps = getIntent().getIntExtra(DesktopSessionHost.EXTRA_FPS, 60);
+        }
         tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
 
         if (prefConfig.fullScreen) {
@@ -1739,12 +1743,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             inputManager.unregisterInputDeviceListener(keyboardTranslator);
         }
 
-        if (lowLatencyWifiLock != null) {
-            lowLatencyWifiLock.release();
-        }
-        if (highPerfWifiLock != null) {
-            highPerfWifiLock.release();
-        }
+        releaseStreamResources();
 
         // Save zoom/pan before other cleanup
         if (prefConfig != null && prefConfig.rememberZoomPan && panZoomHandler != null) {
@@ -1756,11 +1755,6 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     .apply();
         }
 
-        if (connectedToUsbDriverService) {
-            // Unbind from the discovery service
-            unbindService(usbDriverServiceConnection);
-        }
-
         // Destroy the capture provider
         if (desktopSessionHost != null) {
             desktopSessionHost.detach();
@@ -1768,6 +1762,21 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
         inputCaptureProvider.destroy();
         streamContainer.onDestroy();
+    }
+
+    /** Also used while a desktop stream is minimised: coming back recreates the window, which takes them again. */
+    private void releaseStreamResources() {
+        if (lowLatencyWifiLock != null) {
+            lowLatencyWifiLock.release();
+        }
+        if (highPerfWifiLock != null) {
+            highPerfWifiLock.release();
+        }
+        if (usbDriverServiceBound) {
+            usbDriverServiceBound = false;
+            connectedToUsbDriverService = false;
+            unbindService(usbDriverServiceConnection);
+        }
     }
 
     @Override
@@ -1885,6 +1894,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
 
         if (hiddenByStop) {
+            timerHandler.removeCallbacks(returnFromHidden);
+            releaseStreamResources();
             desktopSessionHost.onStreamHidden();
         } else if (!reconnectingForDesktopResize && !isChangingConfigurations()) {
             finish();
@@ -1894,11 +1905,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     @Override
     protected void onStart() {
         super.onStart();
-        if (hiddenByStop && desktopSessionHost != null) {
-            hiddenByStop = false;
-            desktopSessionHost.reconnectAfterHidden(newLaunchIntent);
-        }
+        // Android calls onNewIntent() after this, so wait to know whether something else was launched
+        if (hiddenByStop) timerHandler.post(returnFromHidden);
     }
+
+    private final Runnable returnFromHidden = () -> {
+        if (!hiddenByStop || desktopSessionHost == null || isFinishing()) return;
+        hiddenByStop = false;
+        desktopSessionHost.reconnectAfterHidden(newLaunchIntent);
+    };
 
     @Override
     protected void onNewIntent(Intent intent) {
@@ -3818,7 +3833,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         if (prefConfig.usbDriver) {
             // Start the USB driver
-            bindService(new Intent(this, UsbDriverService.class),
+            usbDriverServiceBound = bindService(new Intent(this, UsbDriverService.class),
                     usbDriverServiceConnection, Service.BIND_AUTO_CREATE);
         }
 

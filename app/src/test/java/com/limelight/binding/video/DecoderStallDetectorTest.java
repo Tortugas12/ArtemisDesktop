@@ -46,6 +46,15 @@ public class DecoderStallDetectorTest {
     }
 
     @Test
+    public void decoderThatStopsTakingInputIsAStall() {
+        feed(0, 300);
+        detector.onOutput();
+        // The network thread is stuck waiting for a free buffer and reports that every 10 ms
+        for (long t = 310; t <= 1520; t += 10) detector.onInput(t * MS);
+        assertTrue(detector.checkStalled(1520 * MS));
+    }
+
+    @Test
     public void slowStartIsNotAStall() {
         feed(0, 5000);
         assertFalse(detector.checkStalled(5000 * MS));

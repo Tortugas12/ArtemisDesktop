@@ -4,7 +4,8 @@ package com.limelight.binding.video;
  * Tells a decoder that has stopped producing frames apart from a network that has stopped
  * delivering them. Only the first is worth flushing the decoder for.
  *
- * Input is reported by the network thread, output by the render thread.
+ * Input is reported by the network thread, output by the render thread. A decoder that no longer
+ * accepts input counts as having input, because it is sitting on frames it has not shown.
  */
 final class DecoderStallDetector {
     static final long STALL_NS = 1_200_000_000L;

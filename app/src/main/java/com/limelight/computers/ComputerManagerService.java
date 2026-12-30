@@ -6,6 +6,7 @@ import java.io.StringReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -280,13 +281,12 @@ public class ComputerManagerService extends Service {
         /** Finds an added PC by UUID, name or any of its addresses, without using the network. */
         public ComputerDetails findComputer(String identifier) {
             synchronized (pollingTuples) {
+                List<ComputerDetails> computers = new ArrayList<>();
                 for (PollingTuple tuple : pollingTuples) {
-                    if (tuple.computer.isKnownAs(identifier)) {
-                        return tuple.computer;
-                    }
+                    computers.add(tuple.computer);
                 }
+                return ComputerDetails.find(computers, identifier);
             }
-            return null;
         }
 
         public void stopPolling() {

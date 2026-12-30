@@ -7,6 +7,9 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -19,12 +22,22 @@ import androidx.compose.ui.unit.dp
 import com.limelight.LimeLog
 import dev.tortugas.artemis.desktop.ui.theme.NocturneColors
 
-/** Lets the A button press this control. */
-fun Modifier.controllerClick(onClick: () -> Unit): Modifier = onKeyEvent { event ->
-    val key = event.nativeKeyEvent
-    if (key.keyCode != KeyEvent.KEYCODE_BUTTON_A) return@onKeyEvent false
-    if (key.action == KeyEvent.ACTION_UP) onClick()
-    true
+/** Lets the A button press this control. A release whose press happened elsewhere is left for whoever saw that press. */
+@Composable
+fun Modifier.controllerClick(onClick: () -> Unit): Modifier {
+    var pressed by remember { mutableStateOf(false) }
+    return onKeyEvent { event ->
+        val key = event.nativeKeyEvent
+        if (key.keyCode != KeyEvent.KEYCODE_BUTTON_A) return@onKeyEvent false
+        if (key.action == KeyEvent.ACTION_DOWN) {
+            if (key.repeatCount == 0) pressed = true
+            return@onKeyEvent pressed
+        }
+        val clicked = pressed
+        pressed = false
+        if (clicked && !key.isCanceled) onClick()
+        clicked
+    }
 }
 
 /** A bright outline while the keyboard or controller is on this control. */
