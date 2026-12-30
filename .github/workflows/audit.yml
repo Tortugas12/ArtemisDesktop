@@ -78,5 +78,6 @@ jobs:
         run: |
           set +e
           timeout 60 adb logcat -d > $OUT/logcat.txt 2>/dev/null; timeout 60 adb logcat -b crash -d > $OUT/crash.txt 2>/dev/null
+          timeout 60 adb shell "cat /data/anr/* 2>/dev/null" | head -c 6000000 | gzip > $OUT/anr.txt.gz
           sudo chmod -R a+r $OUT
           GITHUB_TOKEN=${{ github.token }} bash audit/driver/pushresults.sh "$SUITE"

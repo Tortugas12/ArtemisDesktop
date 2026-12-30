@@ -158,6 +158,17 @@ def monkey():
         end_stream(); clear_logs(); start(); time.sleep(2); o = sh(f"monkey -p {PKG} -s {seed} --throttle 40 --pct-syskeys 0 --pct-appswitch 3 --monitor-native-crashes 6000", timeout=600); c = crashes(); check(f"monkey.library.{seed}", "CRASH" not in o and "ANR" not in o and "NOT RESPONDING" not in o and not sh(f"logcat -d | grep 'ANR i[n] {PKG}'").strip() and "FATAL" not in c, "6000 random events, no crash/ANR", (re.findall(r"// CRASH.*|// Short Msg.*|// Long Msg.*|NOT RESPONDING.*|Events injected.*", o) or o[-300:], o[-500:] if "injected: 6000" not in o else "", c[:900])); shot(f"monkey-{seed}")
 
 
+def logs_during_stream():
+    """A stream writes 30 to 100 log lines a second here. With the Logs window open and being scrolled, the app must keep responding."""
+    start(); wait("^Logs$", 15); r = []
+    for i in range(2):
+        end_stream(); up = launch(window="windowed"); start(); time.sleep(3); b = find("^Logs$")[-1].c; sh(f"input tap {b[0]} {b[1]}"); time.sleep(8); shot(f"logs-open-{i}"); clear_logs(); W, H = image().size; t = time.time()
+        while time.time() - t < 60: sh(f"input swipe {W // 2} {H * 6 // 10} {W // 2} {H * 4 // 10} 200"); sh(f"input swipe {W // 2} {H * 4 // 10} {W // 2} {H * 6 // 10} 200"); time.sleep(1)
+        log = sh(f"logcat -d --pid={pid()}"); stuck = max([int(x) for x in re.findall(r"Skipped (\d+) frames", log)] or [0]); lines = len(re.findall(r"LimeLog|moonlight-common", log)); anr = sh(f"logcat -d | grep -c 'ANR i[n] {PKG}'").strip()
+        c = cpu(10); shot(f"logs-end-{i}"); r.append(dict(stream=up, longest_stall_s=round(stuck / 60, 1), not_responding=anr, log_lines=lines, cpu=c)); sh("input keyevent 4")
+    check("stress.logs_during_stream", all(x["stream"] and x["not_responding"] == "0" and x["longest_stall_s"] < 3 for x in r), "no stall over 3 s, never reported as not responding", r); crash_check("stress.logs")
+
+
 def soak(minutes=120):
     """Relaunches after a crash or a lost stream, so one early failure does not hide the rest. Leak trend uses the longest unbroken stretch."""
     launch(window="borderless"); runs, s, ends, t = [], [], [], time.time(); m = lambda: round((time.time() - t) / 60)

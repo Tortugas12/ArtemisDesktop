@@ -1,2 +1,2 @@
-session
-stress_churn
+stress_logs
+stress_inputs
