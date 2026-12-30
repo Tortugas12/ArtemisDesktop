@@ -1,1 +1,10 @@
-deeplinks hosts inputs island rig session settings stress_life ux
+deeplinks
+hosts
+inputs
+island
+rig
+session
+settings
+stress_inputs
+stress_life
+ux
