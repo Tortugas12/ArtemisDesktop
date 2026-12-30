@@ -56,7 +56,7 @@ def main():
         end_stream(); uid = A.state()["uid"]
         set_prefs(useVirtualDisplay=True, windowMode="BORDERLESS_FULLSCREEN", appVdOverrides={f"{uid}:1": False}, appWindowOverrides={f"{uid}:1": "WINDOWED"},
                   appModeOverrides={f"{uid}:1": "GAMING"})
-        fire(L("app=1")); time.sleep(12); r = last_launch()
+        fire(L("app=1")); wait_stream(45); r = last_launch()
         check("deeplink.honours_saved_virtual_display", bool(r) and r["virtualDisplay"] == "0", "saved per-app VD=off applied", r and r["virtualDisplay"])
         shot("deeplink-per-app"); end_stream(); set_prefs(appVdOverrides={}, appWindowOverrides={}, appModeOverrides={})
     case(per_app_defaults)
@@ -80,7 +80,7 @@ def main():
 
     def return_pkg():
         for pref in (True, False):
-            end_stream(); set_prefs(returnToCallerOnExit=pref)
+            end_stream(); sh("am force-stop com.android.settings"); set_prefs(returnToCallerOnExit=pref)
             launch_link(extra="&returnPackage=com.android.settings", window="borderless"); kb = Keyboard(); time.sleep(2); kb.short("Q"); time.sleep(4); kb.close()
             top = top_activity(); shot(f"deeplink-return-{pref}")
             check(f"deeplink.return_to_caller.{pref}", ("com.android.settings" in top) == pref, f"settings focused={pref}", top)

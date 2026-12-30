@@ -420,8 +420,8 @@ class Gamepad(UInput):
         for x in b: s.ev(1, s.BT[x], 0, 0, 0, 0); s.delay(20)
         time.sleep(0.4)
 
-    def dpad(s, dx, dy):
-        s.ev(3, 16, dx, 3, 17, dy, 0, 0, 0); s.delay(60); s.ev(3, 16, 0, 3, 17, 0, 0, 0, 0); time.sleep(0.35)
+    def dpad(s, dx, dy, hold=60):
+        s.ev(3, 16, dx, 3, 17, dy, 0, 0, 0); s.delay(hold); s.ev(3, 16, 0, 3, 17, 0, 0, 0, 0); time.sleep(0.35)
 
 
 # ---------- what the host received ----------

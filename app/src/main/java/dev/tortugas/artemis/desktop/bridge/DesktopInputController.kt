@@ -256,7 +256,11 @@ class DesktopInputController(
 
     /** True when a controller stick or D-pad should move around in the open Command Island. A stick at rest still reaches the PC. */
     fun islandOwnsGamepad(event: MotionEvent): Boolean = overlayOpen && InputDeviceClassifier.isGamepadSource(event.source) &&
-        STICK_AXES.any { kotlin.math.abs(event.getAxisValue(it)) > STICK_AT_REST }
+        STICK_AXES.any { axis ->
+            kotlin.math.abs(event.getAxisValue(axis)) > STICK_AT_REST ||
+                // A quick tap can arrive as one event that already ends at rest
+                (0 until event.historySize).any { kotlin.math.abs(event.getHistoricalAxisValue(axis, it)) > STICK_AT_REST }
+        }
 
     private fun buildPacketModifiers(event: KeyEvent): Byte {
         var mod = 0
