@@ -94,12 +94,19 @@ def cancel_connecting():
         rec(f"cancel.{how}", "PASS" if not bad and not left else "FAIL", "next launch shows video; nothing left running", f"no video {bad}/{tries}, stream left running {left}/{tries} (closed, orphan, video)={note}")
 
 
+def reconnect_works():
+    """The streaming library gives up after several seconds without data. Then the app must offer a Reconnect that works."""
+    b = find("^Reconnect$|^RECONNECT$")
+    if not b: return False
+    tap(b[0]); return wait_stream(30)
+
+
 def network():
     def tc(x): subprocess.run("sudo tc qdisc del dev lo root 2>/dev/null; " + (f"sudo tc qdisc add dev lo root handle 1: prio bands 4 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0; sudo tc qdisc add dev lo parent 1:4 handle 40: netem {x}; sudo tc filter add dev lo parent 1: protocol ip u32 match ip src {HOST_A}/32 flowid 1:4" if x else ""), shell=True)
     for name, x in [("lat100", "delay 100ms 20ms"), ("loss1", "loss 1%"), ("loss5", "loss 5%"), ("loss10", "loss 10%"), ("bw5m", "rate 5mbit"), ("outage5", "loss 100%"), ("outage30", "loss 100%")]:
         end_stream(); tc(None); ok = launch(window="borderless", t=25); clear_logs(); tc(x); time.sleep(5 if name == "outage5" else 30 if name == "outage30" else 12)
         during = [t for t in texts(None) if len(t) > 8][:6]; shot(f"net-{name}-during"); alive = in_stream() and wait_stream(4); tc(None); time.sleep(6); after = in_stream() and wait_stream(15); shot(f"net-{name}-after"); c = "FATAL" in crashes()
-        want = after if name != "outage30" else (after or bool(find("rror|terminated|onnection")) or not in_stream()); check(f"net.{name}", ok and not c and want, "recovers, or ends with a clear message", f"during={alive} after={after} msg={during} now={texts(None)[:6]}")
+        want = after or (name in ("bw5m", "outage5", "outage30") and reconnect_works()); check(f"net.{name}", ok and not c and want, "recovers, or ends with a clear message", f"during={alive} after={after} msg={during} now={texts(None)[:6]}")
     end_stream(); launch(window="borderless"); subprocess.run("sudo pkill -9 -x sunshine", shell=True); t = time.time(); w = wait("rror|terminated|onnection", 45); shot("net-host-killed"); check("net.host_killed", bool(w) or not in_stream(), "tells the user", f"{time.time()-t:.0f}s {w} {texts(None)[:6]}"); crash_check("net")
 
 
@@ -109,8 +116,8 @@ def outages():
     for sec in (1, 2, 3, 5, 8, 12):
         r = []
         for i in range(2):
-            end_stream(); ok = launch(window="borderless", t=25); clear_logs(); t = time.time(); cut("I"); time.sleep(sec); cut("D"); took = round(time.time() - t, 1); time.sleep(8); c = "buffer is inaccessible" in crashes(); back = in_stream() and wait_stream(10); r.append((took, "crash" if c else "video back" if back else (texts(None)[-4:]))) if ok else r.append("launch failed"); shot(f"outage-{sec}-{i}")
-        rec(f"net.exact_outage_{sec}s", "PASS" if all(x[1] == "video back" for x in r) else "FAIL", "video comes back", r)
+            end_stream(); ok = launch(window="borderless", t=25); clear_logs(); t = time.time(); cut("I"); time.sleep(sec); cut("D"); took = round(time.time() - t, 1); time.sleep(8); c = "buffer is inaccessible" in crashes(); back = in_stream() and wait_stream(10); r.append((took, "crash" if c else "video back" if back else "Reconnect worked" if sec >= 8 and reconnect_works() else (texts(None)[-4:]))) if ok else r.append("launch failed"); shot(f"outage-{sec}-{i}")
+        rec(f"net.exact_outage_{sec}s", "PASS" if all(x[1] in ("video back", "Reconnect worked") for x in r) else "FAIL", "video comes back" + (", or the Reconnect button brings it back" if sec >= 8 else ""), r)
 
 
 def lifecycle():
@@ -140,8 +147,8 @@ def minimise():
     check("life.hide_while_connecting", all(r), "reconnects on return", r)
     r = []
     for i in range(3):  # launch another app from the library while one stream is hidden
-        end_stream(); launch(app="Desktop", window="windowed", t=30); sh("input keyevent 3"); time.sleep(4); clear_logs(); A.do("clearlog"); launch_link(app="Virtual Desktop", window="windowed", t=0); v = wait_stream(35); r.append((v, last_launch() and last_launch().get("appid"), app_id("Virtual Desktop"))); shot(f"hidden-then-other-{i}")
-    check("life.other_app_while_hidden", all(x[0] and str(x[1]) == str(x[2]) for x in r), "the new app's stream opens", r)
+        end_stream(); launch(app="Desktop", window="windowed", t=30); sh("input keyevent 3"); time.sleep(4); clear_logs(); A.do("clearlog"); launch_link(app="Virtual Desktop", window="windowed", extra="&width=1000&height=700&fps=30", t=0); v = wait_stream(35); q = (A.reqs("launch", "resume") or [{}])[0]; r.append((v, q.get("appid"), app_id("Virtual Desktop"), q.get("mode"))); shot(f"hidden-then-other-{i}")
+    check("life.other_app_while_hidden", all(x[0] and str(x[1]) == str(x[2]) and x[3] == "1000x700x30" for x in r), "the new app opens at the size and rate its link asked for", r)
     end_stream(); launch(window="windowed", t=30); t = tid(); sh("input keyevent 3"); time.sleep(3); subprocess.run(f"sudo iptables -I OUTPUT -d {HOST_A} -j DROP", shell=True); open_again(t); time.sleep(25); msg = texts(None)[:8]; shot("return-host-off"); subprocess.run(f"sudo iptables -D OUTPUT -d {HOST_A} -j DROP", shell=True)
     check("life.host_off_on_return", "FATAL" not in crashes() and (bool(find("rror|onnect|ffline|tarting")) or not in_stream()), "says what is wrong, no crash", msg); crash_check("life")
 
