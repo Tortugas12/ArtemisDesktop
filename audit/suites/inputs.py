@@ -24,6 +24,30 @@ class Touchpad(UInput):
         s.ev(*e, 1, 330, 0, 1, 325 if fingers == 1 else 333, 0, 0, 0, 0); time.sleep(steps * ms / 1000 + 0.8)
 
 
+def enable_service():
+    """After the launch, because a force-stop makes Android switch the service off again."""
+    sh(f"settings put secure enabled_accessibility_services {SVC}; settings put secure accessibility_enabled 1")
+
+
+def meta():
+    """UiAutomation suppresses accessibility services, so checks here use adb and host events only."""
+    for svc in (False, True):
+        end_stream(); tag = "svc_on" if svc else "svc_off"
+        for mode in ("desktop", "gaming"):
+            for win in ("borderless", "windowed"):
+                end_stream(); ui_stop(); launch(window=win, mode=mode); ui_stop(); svc and enable_service(); time.sleep(5); kb = Keyboard(); time.sleep(1); acc = sh("dumpsys accessibility"); open(f"{OUT}/accessibility-{tag}-{mode}-{win}.txt", "w").write(acc); bound = bool(re.search(r"Bound services:\{[^}]*(Artemis|Keyboard)", acc))
+                for name, ks in (("solo", ("LMETA",)), ("combo", ("LMETA", "E"))):
+                    t = time.time(); kb.chord(*ks); time.sleep(1.2); k = key_events(t); host = any(c in (125, 126) and v for c, v in k); still = in_stream() and "Launcher" not in focus() and PKG in focus()
+                    want = mode == "desktop" and svc; shot(f"meta-{tag}-{mode}-{win}-{name}")
+                    check(f"meta.{tag}.{mode}.{win}.{name}", host == want and (still or not svc), f"to host={want}, stays in stream", f"host={host} focus_kept={still} bound={bound} {focus()[-90:]}"); sh("input keyevent 4") if not still else None
+                    if not still: sh(f"am start -n {PKG}/com.limelight.Game"); time.sleep(1.5)
+                if mode == "desktop" and win == "windowed":
+                    kb.short("Z"); time.sleep(0.8); t = time.time(); kb.chord("LMETA"); time.sleep(1.5); shot(f"meta-{tag}-released"); h = any(c in (125, 126) and v for c, v in key_events(t))
+                    check(f"meta.{tag}.released_goes_to_os", not h, "docs: opens the OS launcher, not Windows", f"host={h} {focus()[-90:]}"); sh("input keyevent 3")
+                kb.close()
+    sh("settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0")
+
+
 def main():
     install(); setup_paired(); launch(window="borderless")
 
@@ -84,21 +108,4 @@ def main():
         for x in g[1:] + [n]: x.close()
     case(pads)
 
-    def meta():
-        """UiAutomation suppresses accessibility services, so checks here use adb and host events only."""
-        for svc in (False, True):
-            end_stream(); ui_stop(); sh(f"settings put secure enabled_accessibility_services {SVC if svc else '\"\"'}; settings put secure accessibility_enabled {int(svc)}"); tag = "svc_on" if svc else "svc_off"
-            for mode in ("desktop", "gaming"):
-                for win in ("borderless", "windowed"):
-                    end_stream(); ui_stop(); launch(window=win, mode=mode); ui_stop(); time.sleep(4); kb = Keyboard(); time.sleep(1); acc = sh("dumpsys accessibility"); open(f"{OUT}/accessibility-{tag}-{mode}-{win}.txt", "w").write(acc); bound = bool(re.search(r"Bound services:\{[^}]*(Artemis|Keyboard)", acc))
-                    for name, ks in (("solo", ("LMETA",)), ("combo", ("LMETA", "E"))):
-                        t = time.time(); kb.chord(*ks); time.sleep(1.2); k = key_events(t); host = any(c in (125, 126) and v for c, v in k); still = in_stream() and "Launcher" not in focus() and PKG in focus()
-                        want = mode == "desktop" and svc; shot(f"meta-{tag}-{mode}-{win}-{name}")
-                        check(f"meta.{tag}.{mode}.{win}.{name}", host == want and (still or not svc), f"to host={want}, stays in stream", f"host={host} focus_kept={still} bound={bound} {focus()[-90:]}"); sh("input keyevent 4") if not still else None
-                        if not still: sh(f"am start -n {PKG}/com.limelight.Game"); time.sleep(1.5)
-                    if mode == "desktop" and win == "windowed":
-                        kb.short("Z"); time.sleep(0.8); t = time.time(); kb.chord("LMETA"); time.sleep(1.5); shot(f"meta-{tag}-released"); h = any(c in (125, 126) and v for c, v in key_events(t))
-                        check(f"meta.{tag}.released_goes_to_os", not h, "docs: opens the OS launcher, not Windows", f"host={h} {focus()[-90:]}"); sh("input keyevent 3")
-                    kb.close()
-        sh("settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0")
-    case(meta); crash_check("inputs")
+    crash_check("inputs")
