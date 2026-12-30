@@ -56,6 +56,22 @@ def stalls():
         check(f"stall.{kind}_2s", n == 0, "picture resumes", f"app crashed {n} of {tries}; watchdog fired in {fired}")
 
 
+def cancel_connecting():
+    """Close or resize the stream window while it is still connecting, then launch again. Each try starts from a fresh process."""
+    def sess(): x = open(f"{OUT}/sunshine.log", errors="replace").read(); return x.count("CLIENT CONNECTED") - x.count("CLIENT DISCONNECTED")
+    for how in ("close", "resize", "control"):
+        bad = left = 0; tries = 6; note = []
+        for i in range(tries):
+            end_stream(); stop(); A.set(currentgame=0); time.sleep(12); base = sess(); start(); wait("^Virtual Desktop$", 20); clear_logs(); launch_link(window="windowed", t=0); t = time.time()
+            while "Starting RTSP handshake" not in sh("logcat -d -s moonlight-common-c") and time.time() - t < 20: time.sleep(0.05)
+            if how == "close": sh("input keyevent 4") if i % 2 else sh(f"am stack remove {tid()}")
+            elif how == "resize": sh(f"am task resize {tid()} 40 40 {900 + 40 * i} 700"); time.sleep(0.8); sh(f"am task resize {tid()} 40 40 1200 {700 + 20 * i}")
+            time.sleep(8); gone = not in_stream(); orphan = how == "close" and gone and sess() > base; left += orphan
+            if how == "close": launch_link(window="windowed", t=0)
+            ok = wait_stream(40); bad += not ok; note.append((gone, orphan, ok)); shot(f"cancel-{how}-{i}")
+        rec(f"cancel.{how}", "PASS" if not bad and not left else "FAIL", "next launch shows video; nothing left running", f"no video {bad}/{tries}, stream left running {left}/{tries} (closed, orphan, video)={note}")
+
+
 def network():
     def tc(x): subprocess.run("sudo tc qdisc del dev lo root 2>/dev/null; " + (f"sudo tc qdisc add dev lo root handle 1: prio bands 4 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0; sudo tc qdisc add dev lo parent 1:4 handle 40: netem {x}; sudo tc filter add dev lo parent 1: protocol ip u32 match ip src {HOST_A}/32 flowid 1:4" if x else ""), shell=True)
     for name, x in [("lat100", "delay 100ms 20ms"), ("loss1", "loss 1%"), ("loss5", "loss 5%"), ("loss10", "loss 10%"), ("bw5m", "rate 5mbit"), ("outage5", "loss 100%"), ("outage30", "loss 100%")]:
