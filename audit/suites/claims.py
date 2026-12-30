@@ -52,6 +52,16 @@ def main():
         time.sleep(2); shot("claim-top-edge"); check("claim.no_hover_island", not find("^Disconnect$"), "island stays hidden", texts()[:6]); m.close()
     case(island_never_hovers)
 
+    def metered():
+        """Bitrate the host is asked for, on the same network marked unmetered and metered."""
+        out = {}
+        for m in ("false", "true", "false", "true"):
+            sh(f"cmd netpolicy set metered-network AndroidWifi {m}"); time.sleep(2); end_stream(); n = len(open(f"{OUT}/sunshine.log", errors="replace").read()); launch(window="borderless", t=30)
+            b = [int(x) for x in re.findall(r"Streaming bitrate is (\d+)", open(f"{OUT}/sunshine.log", errors="replace").read()[n:]) if x != "1000000"]; out.setdefault(m, []).append(b[-1] if b else None)
+        sh("cmd netpolicy set metered-network AndroidWifi undefined"); a, b = out["false"][-1], out["true"][-1]
+        check("claim.metered_keeps_bitrate", bool(a and b) and b > a * 0.9, "chosen bitrate used, or the cut is shown", out)
+    case(metered)
+
     def wake():
         import socket, threading
         subprocess.run('sudo sysctl -qw net.ipv4.ip_unprivileged_port_start=0', shell=True); got = []; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(12); s.bind((HOST_A, 9))
