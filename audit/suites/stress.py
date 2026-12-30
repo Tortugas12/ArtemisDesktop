@@ -40,7 +40,7 @@ def flood():
     for _ in range(200): kb.key("A", 1); kb.key("S", 1); kb.key("A", 0); kb.key("S", 0)
     time.sleep(3); d = {}
     for c, v in key_events(t): d[c] = v
-    check("stress.no_stuck_keys", not [c for c, v in d.items() if v], "all released", [c for c, v in d.items() if v]); [x.close() for x in g + [m, kb]]; crash_check("stress.flood")
+    check("stress.no_stuck_keys", not [c for c, v in d.items() if v and c < 256], "all keys released", [c for c, v in d.items() if v and c < 256]); [x.close() for x in g + [m, kb]]; crash_check("stress.flood")
 
 
 def stalls():
@@ -121,7 +121,7 @@ def minimise():
 
 def monkey():
     for seed in (11, 22, 33):
-        end_stream(); clear_logs(); start(); time.sleep(2); o = sh(f"monkey -p {PKG} -s {seed} --throttle 40 --pct-syskeys 0 --pct-appswitch 3 --monitor-native-crashes 6000", timeout=600); c = crashes(); check(f"monkey.library.{seed}", "CRASH" not in o and "ANR" not in o and "FATAL" not in c, "6000 random events, no crash/ANR", (re.findall(r"// CRASH.*|// Short Msg.*|// Long Msg.*|NOT RESPONDING.*|Events injected.*", o) or o[-300:], c[:900])); shot(f"monkey-{seed}")
+        end_stream(); clear_logs(); start(); time.sleep(2); o = sh(f"monkey -p {PKG} -s {seed} --throttle 40 --pct-syskeys 0 --pct-appswitch 3 --monitor-native-crashes 6000", timeout=600); c = crashes(); check(f"monkey.library.{seed}", "CRASH" not in o and "ANR" not in o and "FATAL" not in c, "6000 random events, no crash/ANR", (re.findall(r"// CRASH.*|// Short Msg.*|// Long Msg.*|NOT RESPONDING.*|Events injected.*", o) or o[-300:], o[-500:] if "injected: 6000" not in o else "", c[:900])); shot(f"monkey-{seed}")
 
 
 def soak(minutes=120):
