@@ -47,7 +47,7 @@ def main():
         island(kb); click("^Quit Host App$"); q0 = time.time()
         while time.time() - q0 < 20 and A.state()["currentgame"]: time.sleep(0.5)
         print("quit took", round(time.time() - q0, 1)); check("island.quit_host_app", A.state()["currentgame"] == 0 and not in_stream(), "host app closed", A.state()["currentgame"])
-    case(island_buttons)
+    case(island_buttons); end_stream(); stop(); set_prefs(aspectRatio="FIT_TO_WINDOW")  # a PC that quits half way must not leave 32:9 on for later checks
 
     def clipboard():
         end_stream(); launch(window="borderless")
