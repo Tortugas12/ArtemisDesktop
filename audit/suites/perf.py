@@ -38,7 +38,7 @@ def main():
     case(idle)
 
     def scroll():
-        A.set(apps=[[i, f"Game {i:03d}", 0] for i in range(1, 501)]); stop(); start(); time.sleep(6); W, H = image().size; sh(f"dumpsys gfxinfo {PKG} reset")
+        A.set(apps=[[i, f"Game {i:03d}", 0] for i in range(1, 501)]); stop(); start_lib(); time.sleep(6); W, H = image().size; print("apps visible", len(find("^Game \\d+$"))); assert find("^Game \\d+$"); lt = re.search(r"\bt(\d+)\b", top_activity()); sh(f"am task resize {lt.group(1)} 100 60 1800 980" if lt else "true"); time.sleep(2); sh(f"dumpsys gfxinfo {PKG} reset")
         for i in range(24): sh(f"input swipe {W//2} {H*3//4 if i % 8 < 6 else H//4} {W//2} {H//4 if i % 8 < 6 else H*3//4} 120")
         rec("perf.scroll_500_apps", "INFO", "frame times ms", dict(gfx(), **pss())); A.set(apps=[[1, "Virtual Desktop", 0]])
     case(scroll)
@@ -46,17 +46,19 @@ def main():
     def stream():
         v = []
         for _ in range(10):
-            end_stream(); t = time.time(); ok = launch(window="borderless"); v.append(round(time.time() - t, 2) if ok else 99); time.sleep(1)
-        rec("perf.launch_to_video_s", "INFO", "seconds, includes ~1 s sampling", q(v)); time.sleep(5); base = cpu(15); m0 = pss(); kb = Keyboard(); kb.short("S"); time.sleep(2); hud = cpu(15); kb.short("S")
+            end_stream(); clear_logs(); ok = launch(window="borderless"); time.sleep(1); o = sh("logcat -d -v epoch")
+            g = lambda pat: [float(m) for m in re.findall(r"^\s*(\d+\.\d+) .*" + pat, o, re.M)]; st, vid = g(r"START u0 .*limelight\.Game"), g(r"Received first video packet")
+            v.append(round(vid[-1] - st[-1], 2) if ok and st and vid and vid[-1] > st[-1] else 99)
+        rec("perf.launch_to_video_s", "INFO", "seconds from pressing Launch to the first video packet (99 = failed)", q(v)); time.sleep(5); base = cpu(15); m0 = pss(); kb = Keyboard(); kb.short("S"); time.sleep(2); hud = cpu(15); kb.short("S")
         rec("perf.stream_cpu", "INFO", "% of one core", dict(stream=base, with_hud=hud, **m0)); o = sh(f"dumpsys SurfaceFlinger --list | grep -i limelight"); print(o)
-        lay = [l for l in o.splitlines() if "SurfaceView" in l and "BLAST" in l]; fr = []
-        if lay:
-            sh(f"dumpsys SurfaceFlinger --latency-clear '{lay[0].strip()}'"); time.sleep(5); x = [int(l.split()[1]) for l in sh(f"dumpsys SurfaceFlinger --latency '{lay[0].strip()}'").splitlines()[1:] if len(l.split()) == 3]; x = [i for i in x if 0 < i < 9e18]; fr = [(b - a) / 1e6 for a, b in zip(x, x[1:])]
-        rec("perf.stream_frame_interval_ms", "INFO", "display interval", q([round(f, 1) for f in fr]) if fr else "layer latency unavailable")
+        sh("dumpsys SurfaceFlinger --timestats -clear -enable"); time.sleep(20); o = sh("dumpsys SurfaceFlinger --timestats -dump -maxlayers 12"); sh("dumpsys SurfaceFlinger --timestats -disable"); open(f"{OUT}/timestats.txt", "w").write(o)
+        lay = [x for x in o.split("layerName = ")[1:] if "SurfaceView" in x.splitlines()[0] and "limelight.Game" in x.splitlines()[0]]; f = [(re.search(r"averageFPS = ([\d.]+)", x) or [0, "?"])[1] for x in lay]; tot = [(re.search(r"totalFrames = (\d+)", x) or [0, "?"])[1] for x in lay]
+        rec("perf.stream_fps", "INFO", "60 requested; test pattern is 60", dict(fps=f, frames_in_20s=tot) if lay else "no layer stats")
         lat = []
         for i in range(25):
             t = time.time(); kb.key("A", 1); kb.key("A", 0); time.sleep(0.5); e = [x["t"] for x in host_events(t) if x["type"] == 1 and x["value"]]; lat += [round((e[0] - t) * 1000, 1)] if e else []
         rec("perf.key_to_host_ms", "INFO", "includes adb pipe", q(lat) if lat else "no events"); v = []
+        kb.close(); end_stream(); set_prefs(fullscreenScalingStrategy="INTEGER_SCALING", fullscreenIntegerScale=2); launch(window="borderless"); kb = Keyboard(); time.sleep(2)
         for _ in range(8):
             A.do("clearlog"); t = time.time(); kb.short("M")
             while time.time() - t < 5 and not last_launch(): time.sleep(0.1)
