@@ -2,4 +2,4 @@
 from suites.stress import *
 
 
-def main(): run(logs_during_stream)
+def main(): run(logs_keyboard, logs_during_stream)

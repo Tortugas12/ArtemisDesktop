@@ -169,6 +169,19 @@ def logs_during_stream():
     check("stress.logs_during_stream", all(x["stream"] and x["not_responding"] == "0" and x["longest_stall_s"] < 3 for x in r), "no stall over 3 s, never reported as not responding", r); crash_check("stress.logs")
 
 
+def logs_keyboard():
+    """Compose looks for something to select row by row when a key moves the focus out of a list, so a long log list can block the app for many seconds."""
+    end_stream(); up = launch(window="windowed"); start(); time.sleep(3); b = find("^Logs$")[-1].c; sh(f"input tap {b[0]} {b[1]}"); n = 0; t = time.time()
+    while n < 1000 and time.time() - t < 120: time.sleep(3); n = max([int(x) for x in re.findall(r"Logs \((\d+)\)", " ".join(texts(None)))] or [0])
+    r = []
+    for key in ("61", "61", "61", "61", "20", "93", "20", "21", "22", "19", "92", "61", "61", "61"):  # Tab, Down, PageDown, Left, Right, Up, PageUp
+        clear_logs(); t = time.time(); sh(f"input keyevent {key}", timeout=120); time.sleep(2)
+        log = sh(f"logcat -d --pid={pid()}"); r.append((key, round(time.time() - t - 2, 1), round(max([int(x) for x in re.findall(r"Skipped (\d+) frames", log)] or [0]) / 60, 1)))
+    shot("logs-keyboard"); anr = sh(f"logcat -d | grep -c 'ANR i[n] {PKG}'").strip()
+    check("stress.logs_keyboard", up and n >= 900 and max(max(x[1:]) for x in r) < 3, "every key answered within 3 s with a full log", f"{n} lines; (key, answer s, longest stall s): {r}; not responding: {anr}")
+    clear_logs(); [sh(f"input keyevent {k}") for k in ("20", "20", "93")]; time.sleep(1); crash_check("stress.logs_keyboard"); sh("input keyevent 4")
+
+
 def soak(minutes=120):
     """Relaunches after a crash or a lost stream, so one early failure does not hide the rest. Leak trend uses the longest unbroken stretch."""
     launch(window="borderless"); runs, s, ends, t = [], [], [], time.time(); m = lambda: round((time.time() - t) / 60)
