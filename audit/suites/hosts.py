@@ -60,24 +60,31 @@ def main():
 
     def pair_then_kill():
         for i, d in enumerate((0, 0, 0, 1, 1, 5, 5)):
-            A.do("reset"); clear(); grant(); start(); wait("Add Host", 25); add_host(HOST_A); click("^Pair Now$", 20); pair_pin(A); ok = bool(wait("^Virtual Desktop$", 25)); time.sleep(d); stop(); start(); time.sleep(6); w = bool(find("^Virtual Desktop$"))
+            A.do("reset"); clear(); grant(); start(); wait("Add Host", 25); add_host(HOST_A); click("^Pair Now$", 20); pair_pin(A); ok = bool(wait("^Virtual Desktop$", 25)); time.sleep(d); stop(); start(); time.sleep(6); w = not find("Needs Pairing|Tap to Pair")
             check(f"pair.kill_right_after.{d}s.{i}", ok and w, "still paired after the app is killed", (ok, texts()[:12]))
     case(pair_then_kill)
+
+    def cold_start():
+        setup_paired()
+        for i in range(6):
+            stop(); start(); w = wait("^Virtual Desktop$", 20); t = texts()[:24]; shot(f"library-cold-{i}"); h = find("^Audit A$"); h and tap(h[0]); a = bool(wait("^Virtual Desktop$", 8))
+            check(f"library.cold_start_loads.{i}", bool(w), "apps of the paired host appear by themselves", f"within 20 s={bool(w)}, after clicking the host={a}, shown={t}")
+    case(cold_start)
 
     def libraries():
         setup_paired()
         for name, apps in [("none", []), ("one", [[1, "Solo", 0]]), ("n500", [[i, f"Game {i:03d}", 0] for i in range(1, 501)]),
                            ("odd", [[1, "Same", 0], [2, "Same", 0], [3, "L" + "ong " * 60, 0], [4, "日本語ゲーム 🎮 العربية", 0], [5, "<b>&amp;", 0]]), ("dup_id", [[9, "First", 0], [9, "Second", 0]])]:
-            A.set(apps=apps, currentgame=0); stop(); clear_logs(); start(); time.sleep(7); c = crashes(); shot(f"library-{name}")
+            A.set(apps=apps, currentgame=0); stop(); clear_logs(); start_lib(); time.sleep(4); c = crashes(); shot(f"library-{name}")
             check(f"library.{name}", "FATAL" not in c and bool(pid()), "renders", c[:900] or texts()[:14])
-        A.set(apps=[[i, f"Game {i:03d}", 0] for i in range(1, 501)]); stop(); start(); wait("Game 001", 15)
+        A.set(apps=[[i, f"Game {i:03d}", 0] for i in range(1, 501)]); stop(); start_lib(); wait("Game 001", 15)
         kb = Keyboard(); kb.chord("LCTRL", "F"); sh("input text 437"); time.sleep(1); t = texts(); shot("library-search")
         check("library.ctrl_f_search", any("Game 437" in x for x in t) and not any("Game 001" == x for x in t), "only Game 437", t[:20])
         sh("input text zzz"); time.sleep(0.8); shot("library-search-none"); check("library.no_match_state", bool(find("No Matching Apps")), "empty state", texts()[:12]); kb.close()
     case(libraries)
 
     def running():
-        A.set(apps=[[1, "Virtual Desktop", 0], [2, "Test Game", 0]], currentgame=2); stop(); start(); time.sleep(6); shot("library-running"); t = texts()
+        A.set(apps=[[1, "Virtual Desktop", 0], [2, "Test Game", 0]], currentgame=2); stop(); start_lib(); time.sleep(4); shot("library-running"); t = texts()
         check("library.running_badge", any("unning" in x or "Resume" in x for x in t), "Running badge", t[:30])
         q = find("Quit Active Session|^Quit$")
         if q: tap(q[-1]); time.sleep(3)
@@ -96,7 +103,7 @@ def main():
     case(running)
 
     def inspector():
-        end_stream(); A.set(apps=[[1, "Virtual Desktop", 0], [2, "Test Game", 0]], faults={}); start(); wait("Test Game", 15); click("^Test Game$"); time.sleep(0.6); shot("inspector"); t = texts(); print(t)
+        end_stream(); A.set(apps=[[1, "Virtual Desktop", 0], [2, "Test Game", 0]], faults={}); start_lib(); wait("Test Game", 15); click("^Test Game$"); time.sleep(0.6); shot("inspector"); t = texts(); print(t)
         n = find("Save as default"); before = get_prefs()["appVdOverrides"]
         if n: tap(n[-1]); time.sleep(0.8)
         shot("inspector-saved"); check("inspector.save_defaults", get_prefs()["appVdOverrides"] != before, "per-app defaults saved", get_prefs()["appVdOverrides"])

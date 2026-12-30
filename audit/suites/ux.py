@@ -13,6 +13,10 @@ def audit_screen(tag, dens):
     return r
 
 
+def lib_task():
+    m = re.search(r"\bt(\d+)\b", sh("dumpsys activity activities | grep -m1 'DesktopMainActivity'")); return m and m.group(1)
+
+
 def main():
     install(); setup_paired(apps=[[i, n, 0] for i, n in enumerate(["Virtual Desktop", "Steam Big Picture", "Playnite", "Cyberpunk 2077", "Forza Horizon 5", "A Game With A Really Very Long Title That Wraps"], 1)])
     SIZES = [("640x480", 160), ("860x640", 160), ("960x640", 160), ("1366x768", 160), ("1920x1080", 160), ("2880x1800", 240), ("3840x2160", 320), ("1080x1920", 240)]
@@ -20,20 +24,23 @@ def main():
     def sizes():
         for wh, d in SIZES:
             for fs in ("1.0", "2.0") if wh in ("1366x768", "960x640", "2880x1800") else ("1.0",):
-                sh(f"wm size {wh}; wm density {d}; settings put system font_scale {fs}"); t = f"{wh}-{d}-f{fs}"; stop(); start(); t0 = time.time(); early = bool(wait("No Matching Apps", 3)); w = wait("Virtual Desktop|Open Desktop", 15); rec(f"ux.library_loads.{t}", "PASS" if w else "FAIL", "apps appear", f"{time.time() - t0:.1f}s, said 'No Matching Apps' first: {early}"); time.sleep(1); r = {"library": audit_screen(t + "-library", d)}
-                for scr, opener, closer in (("settings", "Settings", None), ("add", "^Add Host$|Add Host", None), ("diagnostics", "Diagnostics", None), ("logs", "^Logs$|Logs", None)):
-                    f = find(opener)
-                    if not f: r[scr] = "NOT REACHABLE"; shot(f"ux-{t}-no-{scr}"); continue
-                    tap(f[-1] if scr != "add" else f[0]); time.sleep(1); r[scr] = audit_screen(f"{t}-{scr}", d); sh("input keyevent 4"); time.sleep(0.7)
-                bad = {k: v for k, v in r.items() if v == "NOT REACHABLE" or (isinstance(v, dict) and (v["offscreen"] or v["zero_size"]))}
-                check(f"ux.layout.{t}", not bad, "all controls on screen and reachable", str(bad)[:1400]); print("DETAIL", t, r)
-        sh("wm size reset; wm density reset; settings put system font_scale 1.0")
+                W, H = map(int, wh.split("x")); sh(f"wm size {wh}; wm density {d}; settings put system font_scale {fs}"); stop(); start(); time.sleep(3); tk = lib_task()
+                for kind, w, h in (("max", W, H - 60 * d // 160), ("half", W // 2, H - 90 * d // 160)):
+                    if kind == "half" and W * 160 // d < 1300: continue
+                    sh(f"am task resize {tk} 0 {30 * d // 160} {w} {h}"); time.sleep(2); start_lib(); t = f"{wh}-{d}-f{fs}-{kind}"; r = {"library": audit_screen(t + "-library", d)}
+                    for scr, opener in (("settings", "^Settings$"), ("add", "^Add Host$|Add Host"), ("diagnostics", "^Diagnostics$"), ("logs", "^Logs$")):
+                        f = find(opener)
+                        if not f: r[scr] = "NOT REACHABLE"; shot(f"ux-{t}-no-{scr}"); continue
+                        tap(f[-1] if scr != "add" else f[0]); time.sleep(1); r[scr] = audit_screen(f"{t}-{scr}", d); sh("input keyevent 4"); time.sleep(0.7)
+                    bad = {k: v for k, v in r.items() if v == "NOT REACHABLE" or (isinstance(v, dict) and (v["offscreen"] or v["zero_size"]))}
+                    check(f"ux.layout.{t}", not bad, f"all controls on screen and reachable in {w * 160 // d}x{h * 160 // d} dp", str(bad)[:1400]); print("DETAIL", t, r)
+        sh("wm size reset; wm density reset; settings put system font_scale 1.0"); stop(); start(); time.sleep(2); sh(f"am task resize {lib_task()} 270 107 1650 882")
     case(sizes)
 
     def island_sizes():
         for wh, d in SIZES[:6]:
             sh(f"wm size {wh}; wm density {d}"); end_stream(); launch(window="borderless", t=25); kb = Keyboard(); kb.short("X"); time.sleep(1); r = audit_screen(f"island-{wh}", d); check(f"ux.island.{wh}", bool(find("^Close$")) and not r["offscreen"] and not r["zero_size"], "island fully usable", str(r)[:1300]); kb.close()
-        sh("wm size reset; wm density reset"); end_stream()
+        sh("wm size reset; wm density reset"); end_stream(); stop(); start(); time.sleep(2); sh(f"am task resize {lib_task()} 270 107 1650 882")
     case(island_sizes)
 
     def keyboard_only():
@@ -46,7 +53,7 @@ def main():
     case(keyboard_only)
 
     def gamepad_only():
-        stop(); A.do("clearlog"); start(); time.sleep(3); g = Gamepad(); time.sleep(1); g.dpad(1, 0); shot("ux-gamepad"); check("ux.glyph_bar", bool(find("Launch|Select|Settings")), "glyph bar", texts()[-12:]); fs = []
+        stop(); A.do("clearlog"); start_lib(); g = Gamepad(); time.sleep(1); g.dpad(1, 0); shot("ux-gamepad"); check("ux.glyph_bar", bool(find("Launch|Select|Settings")), "glyph bar", texts()[-12:]); fs = []
         for dx, dy in [(1, 0), (1, 0), (0, 1), (0, -1), (-1, 0)]: g.dpad(dx, dy); fs.append(repr([n for n in dump() if n.a.get("focused") == "true"][-1:]))
         check("ux.gamepad_focus_moves", len(set(fs)) > 2, "D-pad moves focus", fs); g.press("A"); time.sleep(2); g.press("A"); ok = wait_stream(30); shot("ux-gamepad-launch"); check("ux.gamepad_can_launch", ok, "launch with pad only", (last_launch() or {}).get("appid")); g.close(); end_stream()
     case(gamepad_only)

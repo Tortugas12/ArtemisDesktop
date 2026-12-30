@@ -265,7 +265,7 @@ def setup_paired(apps=None, light=True, **state):
         raise RuntimeError(f"apps not listed after pairing: {texts()[:40]}")
     time.sleep(8)   # the app writes the pairing to disk only at its next poll; pair.kill_right_after covers that gap
     if light:
-        stop(); set_prefs(preferredRefreshRate=60, bitrateMbps=20); start(); wait(re.escape(apps[0][1]) if apps else "Virtual Desktop", 20)
+        stop(); set_prefs(preferredRefreshRate=60, bitrateMbps=20); start_lib(); wait(re.escape(apps[0][1]) if apps else "Virtual Desktop", 20)
 
 
 def in_stream(): return "com.limelight.Game" in top_activity()
@@ -282,12 +282,19 @@ def launch_link(app="Virtual Desktop", mode="desktop", window=None, extra="", t=
     return wait_stream(t)
 
 
+def start_lib():
+    """start(), then ask for the app list by hand: after a cold start the app does not load it (library.cold_start_loads)."""
+    start(); f = wait("^Refresh Apps$|^Refresh$|^Audit A$", 15); time.sleep(2.5); f = find("^Refresh Apps$") or find("^Audit A$") or find("^Refresh$")
+    if f: tap(f[0]); time.sleep(2)
+
+
 def pick_app(app="Virtual Desktop"):
     """Library in front, host A selected, app card selected."""
     start()
     for _ in range(3):
         if wait(f"^{re.escape(app)}$", 8): break
         h = find("^Audit A$")
+        h = h or find("^Refresh Apps$")
         if h: tap(h[0]); time.sleep(1)
     click(f"^{re.escape(app)}$"); time.sleep(0.6)
 
