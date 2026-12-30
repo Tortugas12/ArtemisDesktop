@@ -96,7 +96,17 @@ def network():
 def lifecycle():
     for name, cmd in [("sleep_wake", "input keyevent 223; sleep 3; input keyevent 224; wm dismiss-keyguard"), ("density", "wm density 240; sleep 2; wm density reset"), ("locale", f"cmd locale set-app-locales {PKG} --locales de; sleep 2; cmd locale set-app-locales {PKG} --locales en"), ("rotate", "wm user-rotation lock 1; sleep 3; wm user-rotation lock 0"), ("night", "cmd uimode night no; sleep 2; cmd uimode night yes"), ("home_and_back", f"input keyevent 3; sleep 3; am start -n {PKG}/com.limelight.Game"), ("low_memory", f"am send-trim-memory {PKG} RUNNING_CRITICAL")]:
         end_stream(); clear_logs(); launch(window="borderless", t=25); sh(cmd); time.sleep(4); alive = in_stream() and wait_stream(12); shot(f"life-{name}"); c = "FATAL" in crashes(); (check if name not in ("home_and_back", "sleep_wake") else lambda i, o, e, a: rec(i, "FAIL" if c else "INFO", e, a))(f"life.{name}", alive and not c, "stream survives or resumes", f"alive={alive} {top_activity()[:110]}")
-    end_stream(); start(); time.sleep(2); click("Settings"); sh("input keyevent 3"); time.sleep(1); sh(f"am kill {PKG}"); start(); time.sleep(4); check("life.process_death_library", "FATAL" not in crashes() and bool(find("Virtual Desktop")), "library restores", texts()[:12]); sh("settings put global always_finish_activities 1"); ok = launch(window="windowed", t=25); shot("life-dka"); check("life.dont_keep_activities", ok, "stream works", top_activity()[:110]); sh("settings put global always_finish_activities 0")
+    end_stream(); start(); time.sleep(2); click("Settings"); sh("input keyevent 3"); time.sleep(1); sh(f"am kill {PKG}"); start(); time.sleep(4); check("life.process_death_library", "FATAL" not in crashes() and bool(find("Virtual Desktop|Desktop & Stream Settings|Audit A")), "library or the open settings panel restores", texts()[:12]); stop(); sh("settings put global always_finish_activities 1"); ok = launch(window="windowed", t=25); shot("life-dka"); check("life.dont_keep_activities", ok, "stream works", top_activity()[:110]); sh("settings put global always_finish_activities 0")
+
+
+def minimise():
+    """Minimise a windowed stream for 4 s, then bring it back from the taskbar entry."""
+    r = []
+    for i in range(3):
+        end_stream(); launch(window="windowed", t=30); n = [x for x in find("^Minimize Artemis Desktop$")]; time.sleep(0.5); t = tid()
+        if n: tap(n[-1])
+        time.sleep(4); ended = not tid(); shot(f"minimise-{i}"); sh(f"am start -n {PKG}/com.limelight.Game" if ended else f"am task focus {t} || am start -n {PKG}/com.limelight.Game"); time.sleep(2); r.append((bool(n), ended, wait_stream(12)))
+    rec("life.minimise", "PASS" if all(x[2] for x in r) else "FAIL", "stream is still there after minimise and restore", f"(button found, stream closed itself, video after restore)={r}")
 
 
 def monkey():
