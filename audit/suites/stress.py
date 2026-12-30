@@ -43,6 +43,19 @@ def flood():
     check("stress.no_stuck_keys", not [c for c, v in d.items() if v], "all released", [c for c, v in d.items() if v]); [x.close() for x in g + [m, kb]]; crash_check("stress.flood")
 
 
+def stalls():
+    """Short video gaps: a 2 s network drop, or the host pausing for 2 s (UAC prompt, GPU driver reset, Wi-Fi roam)."""
+    def net(on): subprocess.run(f"sudo iptables -{'I' if on else 'D'} OUTPUT -o lo -s {HOST_A} -p udp -j DROP", shell=True)
+    def host(on): subprocess.run(f"sudo pkill -{'STOP' if on else 'CONT'} -x sunshine", shell=True)
+    for kind, f in (("net", net), ("host", host)):
+        n = fired = 0; tries = 12
+        for i in range(tries):
+            if not in_stream(): end_stream(); launch(window="borderless", t=30)
+            clear_logs(); f(True); time.sleep(2.2); f(False); time.sleep(5); c = crashes(); n += "buffer is inaccessible" in c; fired += "Decoder watchdog" in sh("logcat -d -s com.limelight.LimeLog")
+            if "FATAL" in c: shot(f"stall-{kind}-{i}-crash"); end_stream()
+        check(f"stall.{kind}_2s", n == 0, "picture resumes", f"app crashed {n} of {tries}; watchdog fired in {fired}")
+
+
 def network():
     def tc(x): subprocess.run("sudo tc qdisc del dev lo root 2>/dev/null; " + (f"sudo tc qdisc add dev lo root handle 1: prio bands 4 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0; sudo tc qdisc add dev lo parent 1:4 handle 40: netem {x}; sudo tc filter add dev lo parent 1: protocol ip u32 match ip src {HOST_A}/32 flowid 1:4" if x else ""), shell=True)
     for name, x in [("lat100", "delay 100ms 20ms"), ("loss1", "loss 1%"), ("loss5", "loss 5%"), ("loss10", "loss 10%"), ("bw5m", "rate 5mbit"), ("outage5", "loss 100%"), ("outage30", "loss 100%")]:

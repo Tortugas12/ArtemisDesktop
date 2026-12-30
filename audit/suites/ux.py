@@ -20,7 +20,7 @@ def main():
     def sizes():
         for wh, d in SIZES:
             for fs in ("1.0", "2.0") if wh in ("1366x768", "960x640", "2880x1800") else ("1.0",):
-                sh(f"wm size {wh}; wm density {d}; settings put system font_scale {fs}"); stop(); start(); time.sleep(4); t = f"{wh}-{d}-f{fs}"; r = {"library": audit_screen(t + "-library", d)}
+                sh(f"wm size {wh}; wm density {d}; settings put system font_scale {fs}"); t = f"{wh}-{d}-f{fs}"; stop(); start(); t0 = time.time(); early = bool(wait("No Matching Apps", 3)); w = wait("Virtual Desktop|Open Desktop", 15); rec(f"ux.library_loads.{t}", "PASS" if w else "FAIL", "apps appear", f"{time.time() - t0:.1f}s, said 'No Matching Apps' first: {early}"); time.sleep(1); r = {"library": audit_screen(t + "-library", d)}
                 for scr, opener, closer in (("settings", "Settings", None), ("add", "^Add Host$|Add Host", None), ("diagnostics", "Diagnostics", None), ("logs", "^Logs$|Logs", None)):
                     f = find(opener)
                     if not f: r[scr] = "NOT REACHABLE"; shot(f"ux-{t}-no-{scr}"); continue

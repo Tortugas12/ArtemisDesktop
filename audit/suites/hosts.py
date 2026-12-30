@@ -58,6 +58,12 @@ def main():
             stop(); start(); wait("Audit A", 15); tap(find("^Audit A$")[0]); time.sleep(3); stop(); start(); time.sleep(5); w = bool(find("^Virtual Desktop$")); rec(f"hosts.last_selected_remembered.{i}", "PASS" if w else "FAIL", "reopens on the host used last (A, paired)", [x for x in texts() if "Audit" in x])
     case(multi_host)
 
+    def pair_then_kill():
+        for i, d in enumerate((0, 0, 0, 1, 1, 5, 5)):
+            A.do("reset"); clear(); grant(); start(); wait("Add Host", 25); add_host(HOST_A); click("^Pair Now$", 20); pair_pin(A); ok = bool(wait("^Virtual Desktop$", 25)); time.sleep(d); stop(); start(); time.sleep(6); w = bool(find("^Virtual Desktop$"))
+            check(f"pair.kill_right_after.{d}s.{i}", ok and w, "still paired after the app is killed", (ok, texts()[:12]))
+    case(pair_then_kill)
+
     def libraries():
         setup_paired()
         for name, apps in [("none", []), ("one", [[1, "Solo", 0]]), ("n500", [[i, f"Game {i:03d}", 0] for i in range(1, 501)]),

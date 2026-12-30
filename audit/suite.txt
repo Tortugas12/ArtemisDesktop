@@ -6,3 +6,10 @@ session
 inputs
 claims
 ux
+perf
+stress_stall
+stress_churn
+stress_resize
+stress_inputs
+stress_net
+stress_life
