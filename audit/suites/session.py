@@ -29,8 +29,8 @@ def main():
             up = [e for e in key_events(t0) if e[1] == 0]; down = {}
             for c, v in key_events(t0): down[c] = v
             stuck = [c for c, v in down.items() if v and c in (29, 42, 56, 97, 54, 100, 125)]; check(f"chord.no_stuck_modifiers.{win}", not stuck, "all modifiers released on host", stuck)
-            b = "freeform" in sh("dumpsys activity activities | grep -A12 -m1 'com.limelight.Game'"); kb.short("F"); time.sleep(6); a = "freeform" in sh("dumpsys activity activities | grep -A12 -m1 'com.limelight.Game'"); shot(f"chord-F-{win}")
-            check(f"chord.F.{win}", a != b, "window mode flips", f"freeform {b}->{a}"); check(f"chord.F_stream_alive.{win}", wait_stream(30), "video continues", top_activity())
+            b = stream_mode(); check(f"launch.window_mode.{win}", (b == "freeform") == (win == "windowed"), win, b); kb.short("F"); time.sleep(6); a = stream_mode(); shot(f"chord-F-{win}")
+            check(f"chord.F.{win}", a != b and "?" not in (a, b), "window mode flips", f"{b}->{a}"); check(f"chord.F_stream_alive.{win}", wait_stream(30), "video continues", top_activity())
             kb.short("Q"); time.sleep(3); check(f"chord.Q.{win}", not in_stream() and A.state()["currentgame"] != 0, "disconnected, host app left running", (top_activity()[:90], A.state()["currentgame"]))
     case(chords)
 
@@ -44,7 +44,9 @@ def main():
             island(kb); A.do("clearlog"); click(lab); time.sleep(4); alive = wait_stream(30); r = last_launch(); shot("island-" + lab.strip("^$").replace(":", "_"))
             check(f"island.{lab.strip('^$')}", alive and (want is None or (r and want(r["mode"], W))), "display changes, stream recovers", (r and r["mode"], alive))
         island(kb); click("^Vibepollo DPI$"); time.sleep(3); wait_stream(20); island(kb); click("^225%$"); w = wait("Add 'DPI|Windows DPI", 4); check("island.dpi_missing_command", bool(w), "tells user to add the command", w)
-        island(kb); click("^Quit Host App$"); time.sleep(4); check("island.quit_host_app", A.state()["currentgame"] == 0 and not in_stream(), "host app closed", A.state()["currentgame"])
+        island(kb); click("^Quit Host App$"); q0 = time.time()
+        while time.time() - q0 < 20 and A.state()["currentgame"]: time.sleep(0.5)
+        print("quit took", round(time.time() - q0, 1)); check("island.quit_host_app", A.state()["currentgame"] == 0 and not in_stream(), "host app closed", A.state()["currentgame"])
     case(island_buttons)
 
     def clipboard():
@@ -54,7 +56,7 @@ def main():
             check(f"clipboard.pull_{name}", bool([x for x in w if "Synced" in x.text]) and "FATAL" not in crashes(), "synced from host", [x.text for x in w])
         # echo: pulled text must not be pushed back on focus gain
         A.do("clearlog"); island(kb, False); sh("am start -a android.settings.SETTINGS"); time.sleep(3); sh(f"am start -n {PKG}/com.limelight.Game"); time.sleep(3)
-        posts = [r for r in A.reqs("actions/clipboard") if r["method"] == "POST"]; check("clipboard.no_echo", not posts, "host text not echoed back", len(posts))
+        posts = [r for r in A.reqs("actions/clipboard") if r["method"] == "POST"]; check("clipboard.no_echo", not posts, "host text not echoed back", [(p.get("body_len"), (p.get("body") or "")[:40]) for p in posts])
         A.set(faults={"actions/clipboard": {"mode": "status", "code": 403}}); island(kb); click("^Host -> Clipboard$"); time.sleep(2); w = [x.text for x in find("Clipboard|clipboard")]; check("clipboard.error_visible", any("failed" in x for x in w), "failure shown", w); A.set(faults={})
         # local -> host using the app's own Copy Logs button as the text source
         end_stream(); set_prefs(clipboardSyncEnabled=True); start(); time.sleep(3); click("Logs"); click("^Copy Logs$"); time.sleep(0.5); sh("input keyevent 4"); A.do("clearlog"); launch(window="borderless"); time.sleep(3)
@@ -70,6 +72,13 @@ def main():
         # user X / back closes only the stream
         end_stream(); start(); time.sleep(2); launch(window="windowed"); sh("input keyevent 4"); time.sleep(2); shot("session-back"); print("after BACK:", top_activity())
     case(launch_errors)
+
+    def windowed_from_fullscreen_library():
+        r = []
+        for i in range(2):
+            end_stream(); stop(); start(1); time.sleep(3); launch_link(window="windowed"); r.append(stream_mode()); shot(f"windowed-from-fullscreen-{i}")
+        rec("launch.windowed_from_fullscreen_library", "PASS" if all(x == "freeform" for x in r) else "FAIL", "asked for a window, gets a window", r)
+    case(windowed_from_fullscreen_library)
 
     def resize():
         end_stream(); set_prefs(autoResizeOnWindowChange=False); launch(window="windowed"); tid = (re.findall(r"taskId=(\d+)|#(\d+) .*?limelight.Game", sh("dumpsys activity activities | grep -m3 'com.limelight.Game'")) or [("", "")])

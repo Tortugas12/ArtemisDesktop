@@ -173,7 +173,9 @@ def image():
 # ---------- app control ----------
 def pid(): return sh(f"pidof {PKG}").strip().split(" ")[0]
 def stop(): sh(f"am force-stop {PKG}"); time.sleep(0.5)
-def start(): return sh(f"am start -W -n {PKG}/{MAIN}")
+def start(mode=5):
+    """Library as a normal desktop window (5 = freeform). Without this, one full-screen stream leaves later launches full screen."""
+    return sh(f"am start -W --windowingMode {mode} -n {PKG}/{MAIN}")
 def clear(): sh(f"pm clear {PKG}"); time.sleep(0.5)
 def crashes(): return sh("logcat -b crash -d")
 def clear_logs():
@@ -266,6 +268,11 @@ def setup_paired(apps=None, light=True, **state):
     time.sleep(8)   # the app writes the pairing to disk only at its next poll; pair.kill_right_after covers that gap
     if light:
         stop(); set_prefs(preferredRefreshRate=60, bitrateMbps=20); start_lib(); wait(re.escape(apps[0][1]) if apps else "Virtual Desktop", 20)
+
+
+def stream_mode():
+    """freeform / fullscreen for the stream task, or '?'"""
+    m = re.search(r"\* Task\{[^\n]*artemis\.desktop\.stream[^\n]*?mode=(\w+)", sh("dumpsys activity activities")); return m.group(1) if m else "?"
 
 
 def in_stream(): return "com.limelight.Game" in top_activity()
