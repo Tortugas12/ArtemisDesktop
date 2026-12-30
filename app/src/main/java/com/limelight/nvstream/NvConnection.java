@@ -43,6 +43,8 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 
+import dev.tortugas.artemis.desktop.domain.StreamFailureText;
+
 public class NvConnection {
     // Context parameters
     private LimelightCryptoProvider cryptoProvider;
@@ -432,8 +434,9 @@ public class NvConnection {
                     } catch (XmlPullParserException | IOException e) {
                         e.printStackTrace();
                         if (permit.isCancelled()) return;
-                        context.connListener.displayMessage(e.getMessage());
-                        retry = context.connListener.stageFailed(appName, MoonBridge.ML_PORT_FLAG_TCP_47984 | MoonBridge.ML_PORT_FLAG_TCP_47989, tryCount < 2 ? 0 : -408);
+                        // The final failure explains itself; the raw text can hold the request address and device ID
+                        int finalError = e instanceof XmlPullParserException ? StreamFailureText.ERROR_BAD_REPLY : StreamFailureText.ERROR_TIMEOUT;
+                        retry = context.connListener.stageFailed(appName, MoonBridge.ML_PORT_FLAG_TCP_47984 | MoonBridge.ML_PORT_FLAG_TCP_47989, tryCount < 2 ? 0 : finalError);
                         if (!retry) {
                             return;
                         }

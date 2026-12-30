@@ -53,6 +53,10 @@ enum class AppModeOverride(val label: String) {
     GAMING("Gaming Mode")
 }
 
+/** A stream size and the window it belongs to, both in pixels, kept with "Save for Next Launch". */
+@Serializable
+data class SavedWindow(val streamWidth: Int, val streamHeight: Int, val windowWidth: Int, val windowHeight: Int)
+
 @Serializable
 data class DesktopPreferences(
     val windowMode: WindowMode = WindowMode.BORDERLESS_FULLSCREEN,
@@ -72,13 +76,13 @@ data class DesktopPreferences(
     val naturalScroll: Boolean = true,
     val cursorBehavior: CursorBehavior = CursorBehavior.HIDE_LOCAL_IN_DESKTOP,
     val clickToRecapturePointer: Boolean = true,
-    val captureSystemKeysInGaming: Boolean = true,
     val gamepadRumbleEnabled: Boolean = true,
     val multiControllerEnabled: Boolean = true,
     val videoCodec: VideoCodecPref = VideoCodecPref.AUTO,
     val qualcommUllDecoder: Boolean = true,
     val hdr10BitEnabled: Boolean = true,
     val bitrateMbps: Int = 150,
+    val reduceQualityOnMetered: Boolean = false,
     val audioConfig: AudioChannelConfig = AudioChannelConfig.STEREO,
     val muteWhenUnfocused: Boolean = false,
     val clipboardSyncEnabled: Boolean = true,
@@ -89,8 +93,18 @@ data class DesktopPreferences(
     val autoResizeOnWindowChange: Boolean = true,
     val appWindowOverrides: Map<String, WindowMode> = emptyMap(),
     val appVdOverrides: Map<String, Boolean> = emptyMap(),
-    val lastHostUuid: String? = null
+    val lastHostUuid: String? = null,
+    val savedWindow: SavedWindow? = null
 ) {
+    /** What a stream may use on a metered network. */
+    val meteredBitrateMbps: Int get() = if (reduceQualityOnMetered) (bitrateMbps / 4).coerceAtLeast(5) else bitrateMbps
+
+    /** A window size saved for the next launch only makes sense with the display settings it was saved under. */
+    fun droppingStaleWindow(previous: DesktopPreferences): DesktopPreferences {
+        val sameDisplay = displayPreset == previous.displayPreset && aspectRatio == previous.aspectRatio &&
+            windowedScalingStrategy == previous.windowedScalingStrategy && windowedIntegerScale == previous.windowedIntegerScale
+        return if (sameDisplay) this else copy(savedWindow = null)
+    }
     /** Forgets everything saved for a removed PC. */
     fun withoutHost(hostUuid: String): DesktopPreferences {
         val prefix = "$hostUuid:"

@@ -48,7 +48,7 @@ object DisplayResolutionCalculator {
      */
     fun findDpiServerCommandId(commands: List<ServerCommandEntry>, dpiPercent: Int): Int? {
         if (dpiPercent <= 0) return null
-        val pattern = Regex("""(?i)(?:\bdpi\b[^0-9]*\b$dpiPercent%?(?:\b|$)|(?:^|\b)$dpiPercent%?\s*\bdpi\b)""")
+        val pattern = Regex("""(?i)(?:(?:\b|_)(?:set[ _-]?)?dpi(?![a-z])[^0-9]*$dpiPercent%?(?![0-9])|(?:^|\b)$dpiPercent%?\s*\bdpi\b)""")
         val match = commands.firstOrNull { pattern.containsMatchIn(it.name.trim()) } ?: return null
         return match.id.toIntOrNull()
     }

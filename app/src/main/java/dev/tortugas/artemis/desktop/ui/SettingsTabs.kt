@@ -67,7 +67,7 @@ fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, 
             Text("Trackpad & Mouse Sensitivity: ${"%.2f".format(prefs.trackpadSensitivity)}x", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
             Slider(value = prefs.trackpadSensitivity.coerceIn(0.15f, 2.5f), onValueChange = { onUpdate(prefs.copy(trackpadSensitivity = it)) }, valueRange = 0.15f..2.5f)
         }
-        SettingSwitchRow("Natural Trackpad Scrolling", "Two-finger scroll follows content direction", prefs.naturalScroll) {
+        SettingSwitchRow("Natural Trackpad Scrolling", "Two-finger scroll follows content direction. Mouse wheels are not affected", prefs.naturalScroll) {
             onUpdate(prefs.copy(naturalScroll = it))
         }
         SettingSwitchRow("Hide Local Cursor in Desktop Mode", "Uses PointerIcon.TYPE_NULL over stream to avoid double cursor", prefs.cursorBehavior == CursorBehavior.HIDE_LOCAL_IN_DESKTOP) {
@@ -154,8 +154,14 @@ fun VideoSettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences) -
             Text("Target Bitrate: ${prefs.bitrateMbps} Mbps (Wi-Fi 7 Ready)", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
             Slider(value = prefs.bitrateMbps.toFloat(), onValueChange = { onUpdate(prefs.copy(bitrateMbps = it.toInt())) }, valueRange = 10f..300f)
         }
+        SettingSwitchRow("Reduce Quality on Metered Networks", "Uses ${(prefs.bitrateMbps / 4).coerceAtLeast(5)} Mbps when Android says the network is metered, such as a phone hotspot", prefs.reduceQualityOnMetered) {
+            onUpdate(prefs.copy(reduceQualityOnMetered = it))
+        }
         SettingChipGroup("Audio Channels", AudioChannelConfig.entries, prefs.audioConfig, { it.label }) {
             onUpdate(prefs.copy(audioConfig = it))
+        }
+        SettingSwitchRow("Mute When Unfocused", "Silences the stream while you use another window", prefs.muteWhenUnfocused) {
+            onUpdate(prefs.copy(muteWhenUnfocused = it))
         }
     }
 }

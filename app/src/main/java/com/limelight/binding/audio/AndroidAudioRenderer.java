@@ -19,6 +19,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private final boolean enableAudioFx;
 
     private AudioTrack track;
+    private volatile boolean muted;
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
         this.context = context;
@@ -160,6 +161,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
             try {
                 track = createAudioTrack(channelConfig, sampleRate, bufferSize, lowLatency);
+                applyVolume();
                 track.play();
 
                 // Successfully created working AudioTrack. We're done here.
@@ -183,6 +185,18 @@ public class AndroidAudioRenderer implements AudioRenderer {
         }
 
         return 0;
+    }
+
+    /** Silences playback without stopping it, so sound returns at once. */
+    public synchronized void setMuted(boolean muted) {
+        this.muted = muted;
+        applyVolume();
+    }
+
+    private synchronized void applyVolume() {
+        if (track != null && track.getState() == AudioTrack.STATE_INITIALIZED) {
+            track.setVolume(muted ? 0f : 1f);
+        }
     }
 
     @Override

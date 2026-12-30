@@ -1738,6 +1738,19 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     }
 
     @SuppressWarnings("deprecation")
+    private void reportStreamStats() {
+        VideoStats recent = new VideoStats();
+        recent.add(lastWindowVideoStats);
+        recent.add(activeWindowVideoStats);
+        String codec = (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_AV1) != 0 ? "AV1" :
+                (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_H265) != 0 ? "HEVC" : "H.264";
+        if ((videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0) {
+            codec += " 10-bit";
+        }
+        float decodeTimeMs = recent.totalFramesReceived > 0 ? (float) recent.decoderTimeMs / recent.totalFramesReceived : 0;
+        perfListener.onStreamStats(recent.getFps().totalFps, decodeTimeMs, codec);
+    }
+
     @Override
     public int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                 int frameNumber, int frameType, char frameHostProcessingLatency,
@@ -1768,6 +1781,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Flip stats windows roughly every second
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
+            reportStreamStats();
             if (prefs.enablePerfOverlay || prefs.enablePerfLogging) {
                 VideoStats lastTwo = new VideoStats();
                 lastTwo.add(lastWindowVideoStats);

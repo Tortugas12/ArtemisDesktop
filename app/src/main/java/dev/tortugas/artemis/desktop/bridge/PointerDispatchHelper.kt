@@ -8,8 +8,10 @@ import com.limelight.nvstream.input.MouseButtonPacket
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopScrollTracker
 import dev.tortugas.artemis.desktop.domain.HighResScrollAccumulator
+import dev.tortugas.artemis.desktop.domain.HighResScrollDelta
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
 import dev.tortugas.artemis.desktop.domain.PointerScaler
+import dev.tortugas.artemis.desktop.domain.RelativeMoveAccumulator
 import dev.tortugas.artemis.desktop.domain.TouchpadAction
 import dev.tortugas.artemis.desktop.domain.TouchpadCaptureTracker
 
@@ -17,9 +19,13 @@ internal class PointerDispatchHelper {
     private val touchpadTracker = TouchpadCaptureTracker()
     private val desktopScrollTracker = DesktopScrollTracker()
     private val scrollAccumulator = HighResScrollAccumulator()
+    private val touchpadScroll = HighResScrollAccumulator()
+    private val moves = RelativeMoveAccumulator()
     private var lastButtonState = 0
 
     fun reset() {
+        touchpadScroll.reset()
+        moves.reset()
         touchpadTracker.reset()
         desktopScrollTracker.reset()
         scrollAccumulator.reset()
@@ -77,37 +83,47 @@ internal class PointerDispatchHelper {
             val cy = if (count > 0) sumY / count else 0f
             when (val tp = touchpadTracker.onEvent(
                 isDownOrUp, count, cx, cy,
-                event.getAxisValue(MotionEvent.AXIS_RELATIVE_X), event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y),
+                sumOverBatch(event, MotionEvent.AXIS_RELATIVE_X), sumOverBatch(event, MotionEvent.AXIS_RELATIVE_Y),
                 effectiveSensitivity, prefs.naturalScroll
             )) {
-                is TouchpadAction.RelativeMove -> {
-                    val dx = tp.dx.toInt().toShort(); val dy = tp.dy.toInt().toShort()
-                    if (dx.toInt() != 0 || dy.toInt() != 0) connection.sendMouseMove(dx, dy)
-                }
-                is TouchpadAction.Scroll -> {
-                    if (tp.vScroll != 0f) connection.sendMouseHighResScroll((tp.vScroll * 120f).toInt().toShort())
-                    if (tp.hScroll != 0f) connection.sendMouseHighResHScroll((tp.hScroll * 120f).toInt().toShort())
-                }
+                is TouchpadAction.RelativeMove -> move(connection, tp.dx, tp.dy)
+                is TouchpadAction.Scroll -> send(connection, touchpadScroll.accumulate(tp.hScroll, tp.vScroll))
                 TouchpadAction.None -> Unit
             }
         } else if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
-            dispatchScrollAxes(connection, event)
+            dispatchScrollAxes(connection, event, prefs)
             return
         } else {
-            val relX = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X).let { if (it != 0f) it else event.x }
-            val relY = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).let { if (it != 0f) it else event.y }
-            val dx = (relX * effectiveSensitivity).toInt().toShort()
-            val dy = (relY * effectiveSensitivity).toInt().toShort()
-            if (dx.toInt() != 0 || dy.toInt() != 0) connection.sendMouseMove(dx, dy)
+            val relX = sumOverBatch(event, MotionEvent.AXIS_RELATIVE_X).let { if (it != 0f) it else sumOverBatch(event, MotionEvent.AXIS_X) }
+            val relY = sumOverBatch(event, MotionEvent.AXIS_RELATIVE_Y).let { if (it != 0f) it else sumOverBatch(event, MotionEvent.AXIS_Y) }
+            move(connection, relX * effectiveSensitivity, relY * effectiveSensitivity)
         }
         dispatchButtons(connection, event.buttonState)
     }
 
-    fun dispatchScrollAxes(connection: NvConnection, event: MotionEvent) {
+    /** Android can deliver several movements in one event; every one of them counts. */
+    private fun sumOverBatch(event: MotionEvent, axis: Int): Float {
+        var sum = event.getAxisValue(axis)
+        for (i in 0 until event.historySize) sum += event.getHistoricalAxisValue(axis, i)
+        return sum
+    }
+
+    private fun move(connection: NvConnection, dx: Float, dy: Float) {
+        val (x, y) = moves.add(dx, dy)
+        if (x != 0 || y != 0) connection.sendMouseMove(x.toShort(), y.toShort())
+    }
+
+    /** Natural Scrolling is a trackpad setting: mouse wheels keep their direction. */
+    fun dispatchScrollAxes(connection: NvConnection, event: MotionEvent, prefs: DesktopPreferences) {
         if (event.actionMasked != MotionEvent.ACTION_SCROLL) return
-        val v = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        val h = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
-        val delta = scrollAccumulator.accumulate(hAxis = h, vAxis = v)
+        val fromTrackpad = InputDeviceClassifier.isTouchpadSource(event.source) || event.device?.supportsSource(InputDevice.SOURCE_TOUCHPAD) == true
+        val sign = if (fromTrackpad && !prefs.naturalScroll) -1f else 1f
+        val v = sumOverBatch(event, MotionEvent.AXIS_VSCROLL) * sign
+        val h = sumOverBatch(event, MotionEvent.AXIS_HSCROLL) * sign
+        send(connection, scrollAccumulator.accumulate(hAxis = h, vAxis = v))
+    }
+
+    private fun send(connection: NvConnection, delta: HighResScrollDelta) {
         if (delta.vScrollUnits.toInt() != 0) connection.sendMouseHighResScroll(delta.vScrollUnits)
         if (delta.hScrollUnits.toInt() != 0) connection.sendMouseHighResHScroll(delta.hScrollUnits)
     }

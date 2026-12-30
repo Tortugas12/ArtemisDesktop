@@ -16,19 +16,20 @@ internal fun DesktopPreferences.withTabDefaults(tab: SettingsTab): DesktopPrefer
             windowedScalingStrategy = def.windowedScalingStrategy,
             windowedIntegerScale = def.windowedIntegerScale,
             windowedNativeDpiPercent = def.windowedNativeDpiPercent,
-            autoResizeOnWindowChange = def.autoResizeOnWindowChange
+            autoResizeOnWindowChange = def.autoResizeOnWindowChange,
+            savedWindow = null
         )
         SettingsTab.INPUT -> copy(
             defaultDesktopAppMode = def.defaultDesktopAppMode, defaultGameMode = def.defaultGameMode,
             trackpadSensitivity = def.trackpadSensitivity, naturalScroll = def.naturalScroll,
             cursorBehavior = def.cursorBehavior, clickToRecapturePointer = def.clickToRecapturePointer,
-            captureSystemKeysInGaming = def.captureSystemKeysInGaming,
             gamepadRumbleEnabled = def.gamepadRumbleEnabled, multiControllerEnabled = def.multiControllerEnabled
         )
         SettingsTab.VIDEO -> copy(
             videoCodec = def.videoCodec, qualcommUllDecoder = def.qualcommUllDecoder,
             hdr10BitEnabled = def.hdr10BitEnabled, bitrateMbps = def.bitrateMbps,
-            audioConfig = def.audioConfig, muteWhenUnfocused = def.muteWhenUnfocused
+            audioConfig = def.audioConfig, muteWhenUnfocused = def.muteWhenUnfocused,
+            reduceQualityOnMetered = def.reduceQualityOnMetered
         )
         SettingsTab.REMOTE -> copy(
             clipboardSyncEnabled = def.clipboardSyncEnabled,

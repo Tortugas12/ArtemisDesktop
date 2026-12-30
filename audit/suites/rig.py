@@ -45,14 +45,14 @@ def main():
               f"n={len(ev)} relx={rel_sum(t,0)} rely={rel_sum(t,1)} btn={key_events(t)} devs={set(e['dev'] for e in ev)}")
         kb.short("X"); time.sleep(1); shot("r4-island"); print(texts(None)[:60])
         check("rig.island_opens", bool(find("Disconnect")), "Command Island visible", focus())
-        kb.short("X"); g = Gamepad(); t = time.time(); g.press("A"); time.sleep(1)
+        kb.short("X"); g = Gamepad(); time.sleep(1); t = time.time(); g.press("A"); time.sleep(1); g.press("A"); time.sleep(1)
         check("rig.gamepad_reaches_host", any(e["code"] == 304 for e in host_events(t) if e["type"] == 1), "A button on host", host_events(t)[:6])
         g.close(); kb.short("Q"); time.sleep(3); shot("r4-after-quit")
         check("rig.quit_chord", not in_stream(), "stream closed", top_activity()); kb.close(); m.close()
     case(r4_input)
 
     def r5_dead_host():
-        A.do("stop"); time.sleep(20); shot("r5-dead"); w = find("Offline")
+        start(); A.do("stop"); time.sleep(20); shot("r5-dead"); w = find("Offline")
         check("rig.detects_dead_host", bool(w), "library shows Offline", texts()[:30]); A.do("start")
     case(r5_dead_host)
 

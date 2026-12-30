@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -132,16 +134,16 @@ private fun DevicePill(icon: ImageVector, label: String, active: Boolean, showLa
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GamepadGlyphBar(visible: Boolean, modifier: Modifier = Modifier) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
-        Row(
+        FlowRow(
             modifier = Modifier.nocturneGlass(RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             GlyphHint("A", "Launch", NocturneColors.StatusOnline)
             GlyphHint("X", "Mode", NocturneColors.AccentDesktop)
-            GlyphHint("Y", "Options", NocturneColors.AccentGaming)
             GlyphHint("LB/RB", "Host", NocturneColors.TextSecondary)
             GlyphHint("Start", "Settings", NocturneColors.TextSecondary)
         }

@@ -68,7 +68,10 @@ def main():
     def launch_errors():
         for name, f in [("403", dict(mode="status", code=403)), ("xml_503", dict(mode="xml", code=503, msg="No encoder")), ("garbage", dict(mode="garbage")), ("drop", dict(mode="drop"))]:
             end_stream(); clear_logs(); A.set(faults={"launch": f}); launch(window="borderless", t=8); shot(f"launch-err-{name}"); t = [x for x in texts(None) if len(x) > 12][:8]
-            check(f"launch.error_{name}", "FATAL" not in crashes() and bool([x for x in t if re.search("rror|ail|denied|permission|encoder", x)]), "readable error", t); A.set(faults={})
+            check(f"launch.error_{name}", "FATAL" not in crashes() and bool([x for x in t if re.search("rror|ail|denied|permission|encoder", x)]), "readable error", t)
+            j = " ".join(texts(None)); check(f"launch.error_{name}_dialog", "Reconnect" in j and "Close" in j and ("irewall" in j) == (name == "drop") and "uniqueid" not in j, "Reconnect and Close; a firewall is only blamed when nothing answers; no request address", t)
+            A.set(faults={}); clear_logs()
+            if name == "xml_503": click("^Reconnect$"); check("launch.reconnect_button", wait_stream(30), "Reconnect starts the stream once the PC works again", top_activity())
         # user X / back closes only the stream
         end_stream(); start(); time.sleep(2); launch(window="windowed"); sh("input keyevent 4"); time.sleep(2); shot("session-back"); print("after BACK:", top_activity())
     case(launch_errors)
@@ -87,6 +90,8 @@ def main():
         b = find("for Next Launch")
         if b:
             tap(b[-1]); time.sleep(5); r = A.reqs("launch", "resume"); check("resize.button_matches_label", not r, "'Save for Next Launch' does not reconnect now", f"{len(r)} immediate reconnect(s)")
+            end_stream(); A.do("clearlog"); launch(window="windowed"); r = last_launch(); check("resize.saved_size_used_next_time", bool(r) and r["mode"].startswith("1000x"), "the saved size is used by the next launch", r and r["mode"])
+        end_stream(); launch(window="windowed"); m = re.search(r"\bt(\d+)\b", sh("dumpsys activity activities | grep -m1 'com.limelight.Game'")); time.sleep(2); sh(f"am task resize {m.group(1)} 100 100 1240 860"); wait("Window resized to", 6); A.do("clearlog"); click("^Resize Now$"); time.sleep(5); check("resize.now_button", bool(A.reqs("launch", "resume")), "Resize Now reconnects", last_launch())
         end_stream(); set_prefs(autoResizeOnWindowChange=True); launch(window="windowed"); time.sleep(3); A.do("clearlog"); m = re.search(r"\bt(\d+)\b", sh("dumpsys activity activities | grep -m1 'com.limelight.Game'"))
         sh(f"am task resize {m.group(1)} 100 100 1140 820"); time.sleep(6); r = last_launch(); check("resize.auto", bool(r) and wait_stream(25), "reconnects at window size", r and r["mode"]); shot("resize-auto")
     case(resize)

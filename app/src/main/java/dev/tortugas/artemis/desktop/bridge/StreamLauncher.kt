@@ -12,6 +12,7 @@ import com.limelight.utils.ServerHelper
 import dev.tortugas.artemis.desktop.domain.AppEntry
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.LaunchModeHint
+import dev.tortugas.artemis.desktop.domain.SavedWindow
 import dev.tortugas.artemis.desktop.domain.WindowMode
 
 internal typealias StartIntentFactory = (Activity, NvApp, ComputerDetails, ComputerManagerBinder, Boolean) -> Intent
@@ -48,7 +49,8 @@ internal object StreamLauncher {
         val window = prefs.resolveWindowMode(app, options.window)
         val launchPrefs = options.fps?.let { prefs.copy(preferredRefreshRate = it) } ?: prefs
         DesktopPrefsRepository.syncToLegacyPrefs(activity, launchPrefs, inputMode = mode, windowMode = window)
-        options.size?.let { (w, h) -> DesktopPrefsRepository.saveWindowResolutionForNextLaunch(activity, w, h, commitSync = true) }
+        val saved = prefs.savedWindow?.takeIf { window == WindowMode.WINDOWED && !prefs.autoResizeOnWindowChange }
+        (options.size ?: saved?.let { it.streamWidth to it.streamHeight })?.let { (w, h) -> DesktopPrefsRepository.saveWindowResolutionForNextLaunch(activity, w, h, commitSync = true) }
 
         val nvApp = NvApp(app.name, app.appUuid, app.appId, app.isHdrSupported)
         val intent = createStartIntent(activity, nvApp, details, binder, prefs.resolveVirtualDisplay(app, options.virtualDisplay))
@@ -56,15 +58,16 @@ internal object StreamLauncher {
         intent.putExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE, mode.name)
         intent.putExtra(DesktopSessionHost.EXTRA_WINDOW_MODE, window.name)
         options.returnPackage?.takeIf { it.isNotBlank() }?.let { intent.putExtra(DesktopSessionHost.EXTRA_RETURN_PACKAGE, it) }
-        activity.startActivity(intent, if (window == WindowMode.WINDOWED) windowedOptions(activity) else null)
+        activity.startActivity(intent, if (window == WindowMode.WINDOWED) windowedOptions(activity, saved) else null)
     }
 
     /** Without these, a new task copies the full screen state of the window it was started from. */
-    private fun windowedOptions(activity: Activity): Bundle {
+    private fun windowedOptions(activity: Activity, saved: SavedWindow?): Bundle {
         val metrics = activity.resources.displayMetrics
         val panel = DesktopWindowController.detectBestDisplayMode(activity)
-        val w = minOf((DEFAULT_WIDTH_DP * metrics.density).toInt(), (panel.width * MAX_DISPLAY_FRACTION).toInt())
-        val h = minOf((DEFAULT_HEIGHT_DP * metrics.density).toInt(), (panel.height * MAX_DISPLAY_FRACTION).toInt())
+        val maxFraction = if (saved != null) 1f else MAX_DISPLAY_FRACTION
+        val w = minOf(saved?.windowWidth ?: (DEFAULT_WIDTH_DP * metrics.density).toInt(), (panel.width * maxFraction).toInt())
+        val h = minOf(saved?.windowHeight ?: (DEFAULT_HEIGHT_DP * metrics.density).toInt(), (panel.height * maxFraction).toInt())
         val left = (panel.width - w) / 2
         val top = (panel.height - h) / 2
         return ActivityOptions.makeBasic().setLaunchBounds(Rect(left, top, left + w, top + h)).toBundle()

@@ -109,6 +109,7 @@ import android.widget.ImageButton;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import dev.tortugas.artemis.desktop.bridge.DesktopSessionHost;
+import dev.tortugas.artemis.desktop.bridge.SessionNotices;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.preference.PreferenceManager;
 
@@ -172,6 +173,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private ControllerHandler controllerHandler;
     private KeyboardTranslator keyboardTranslator;
     private DesktopSessionHost desktopSessionHost;
+    private AndroidAudioRenderer audioRenderer;
+    private boolean streamMuted;
     private VirtualController virtualController;
 
     private KeyBoardController keyBoardController;
@@ -545,8 +548,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // Warn the user if they're on a metered connection
         ConnectivityManager connMgr = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         boolean isMetered = connMgr.isActiveNetworkMetered();
-        if (isMetered) {
-            displayTransientMessage(getResources().getString(R.string.conn_metered));
+        if (isMetered && prefConfig.meteredBitrate < prefConfig.bitrate) {
+            displayTransientMessage(getString(R.string.desktop_metered_reduced, prefConfig.meteredBitrate / 1000));
         }
 
         // Make sure Wi-Fi is fully powered up
@@ -627,7 +630,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
                     if (!willStreamHdr) {
                         // Nope, no HDR for us :(
-                        Toast.makeText(this, "Display does not support HDR10", Toast.LENGTH_LONG).show();
+                        SessionNotices.showOnce(this, "hdr_display", "This display does not support HDR10, so streams use standard color.");
                     }
                 }
                 else {
@@ -713,7 +716,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 // Don't stream HDR if the decoder can't support it
         if (willStreamHdr && !decoderRenderer.isHevcMain10Hdr10Supported() && !decoderRenderer.isAv1Main10Supported()) {
             willStreamHdr = false;
-            Toast.makeText(this, "Decoder does not support HDR10 profile", Toast.LENGTH_LONG).show();
+            SessionNotices.showOnce(this, "hdr_decoder", "This device can't decode HDR10, so streams use standard color.");
         }
         // Display a message to the user if HEVC was forced on but we still didn't find a decoder
         if (prefConfig.videoFormat == PreferenceConfiguration.FormatOption.FORCE_HEVC && !decoderRenderer.isHevcSupported()) {
@@ -884,7 +887,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 decoderRenderer.setRenderTarget(streamContainer.getSurface());
 
                 // Starten Sie die NvConnection
-                conn.start(new AndroidAudioRenderer(Game.this, prefConfig.playHostAudio),
+                audioRenderer = new AndroidAudioRenderer(Game.this, prefConfig.playHostAudio);
+                audioRenderer.setMuted(streamMuted);
+                conn.start(audioRenderer,
                         decoderRenderer, Game.this);
             }
         });
@@ -3433,6 +3438,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     @Override
     public boolean onGenericMotionEvent(MotionEvent event) {
         if (desktopSessionHost != null && desktopSessionHost.onGenericMotion(event)) return true;
+        if (desktopSessionHost != null && desktopSessionHost.islandOwnsGamepad(event)) return super.onGenericMotionEvent(event);
         return handleMotionEvent(null, event) || super.onGenericMotionEvent(event);
 
     }
@@ -3492,6 +3498,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     @Override
     public boolean onGenericMotion(View view, MotionEvent event) {
         if (desktopSessionHost != null && desktopSessionHost.onGenericMotion(event)) return true;
+        if (desktopSessionHost != null && desktopSessionHost.islandOwnsGamepad(event)) return false;
         return handleMotionEvent(view, event);
     }
 
@@ -3561,7 +3568,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     public boolean stageFailed(final String stage, final int portFlags, final int errorCode) {
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
+        // Desktop streams never contact the public test server.
+        final boolean desktop = desktopSessionHost != null;
+        final int portTestResult = desktop ? 0 : MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
 
         if (errorCode == 0 && portFlags != 0 && (portTestResult == MoonBridge.ML_TEST_RESULT_INCONCLUSIVE || portTestResult == 0)) {
             spinner.setMessage(getResources().getString(R.string.unlocking_or_starting));
@@ -3579,6 +3588,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 if (!displayedFailureDialog) {
                     displayedFailureDialog = true;
                     LimeLog.severe(stage + " failed: " + errorCode);
+                    if (desktopSessionHost != null) {
+                        desktopSessionHost.onStartFailed(stage, portFlags, errorCode);
+                        return;
+                    }
 
                     // If video initialization failed and the surface is still valid, display extra information for the user
                     Surface currentSurface = streamContainer.getSurface();
@@ -3638,7 +3651,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER,443, portFlags);
+        final int portTestResult = desktopSessionHost != null ? 0 : MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER,443, portFlags);
 
         runOnUiThread(new Runnable() {
             @Override
@@ -3660,7 +3673,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
                     // Display the error dialog if it was an unexpected termination.
                     // Otherwise, just finish the activity immediately.
-                    if (errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
+                    if (errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION && desktopSessionHost != null) {
+                        desktopSessionHost.onConnectionLost(errorCode);
+                    }
+                    else if (errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
                         String message;
 
                         if (portTestResult != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && portTestResult != 0) {
@@ -4030,7 +4046,6 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public void onPerfUpdate(final String text) {
-        if (desktopSessionHost != null) desktopSessionHost.onPerfTextUpdate(text);
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -4041,6 +4056,16 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 }
             }
         });
+    }
+
+    @Override
+    public void onStreamStats(float fps, float decodeTimeMs, String codec) {
+        runOnUiThread(() -> { if (desktopSessionHost != null) desktopSessionHost.onStreamStats(fps, decodeTimeMs, codec); });
+    }
+
+    public void setStreamMuted(boolean muted) {
+        streamMuted = muted;
+        if (audioRenderer != null) audioRenderer.setMuted(muted);
     }
 
     @Override

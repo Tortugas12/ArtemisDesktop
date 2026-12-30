@@ -100,11 +100,8 @@ data class AppEntry(
 
 data class SessionStatsSnapshot(
     val fps: Int = 0,
-    val bitrateMbps: Float = 0f,
     val decodeLatencyMs: Float = 0f,
-    val networkLatencyMs: Float = 0f,
-    val packetLossPercent: Float = 0f,
-    val codecLabel: String = "AV1",
+    val codecLabel: String = "",
     val resolutionLabel: String = ""
 )
 

@@ -18,6 +18,8 @@ import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
 import dev.tortugas.artemis.desktop.domain.InputDeviceClassifier
 import dev.tortugas.artemis.desktop.domain.InputMode
+import dev.tortugas.artemis.desktop.domain.IslandGamepadRouter
+import dev.tortugas.artemis.desktop.domain.IslandGamepadRouter.Route
 import dev.tortugas.artemis.desktop.domain.MetaKeyDisposition
 import dev.tortugas.artemis.desktop.domain.MetaKeyPolicy
 import dev.tortugas.artemis.desktop.domain.ModifierState
@@ -38,8 +40,7 @@ class DesktopInputController(
     private val pointerHelper = PointerDispatchHelper()
     private var overlayOpen = false
     private var hasWindowFocus = game.hasWindowFocus()
-    private var startPressed = false
-    private var selectPressed = false
+    private val gamepadRouter = IslandGamepadRouter(KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_B)
 
     var inputMode: InputMode = InputMode.DESKTOP_ABSOLUTE; private set
     var isGrabbed: Boolean = false; private set
@@ -123,7 +124,7 @@ class DesktopInputController(
 
         val connection = conn ?: return true
         if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
-            pointerHelper.dispatchScrollAxes(connection, event)
+            pointerHelper.dispatchScrollAxes(connection, event, prefs)
             return true
         }
         dispatchAbsolutePointer(connection, event.x, event.y, event.buttonState)
@@ -205,7 +206,10 @@ class DesktopInputController(
     fun handleKeyEvent(event: KeyEvent, prefs: DesktopPreferences): Boolean {
         hardwareMonitor.reportInputEvent(event)
         if (ControllerHandler.isGameControllerDevice(event.device)) {
-            onGamepadActivity(); checkGamepadStartSelectCombo(event); return false
+            onGamepadActivity()
+            val route = gamepadRouter.onButton(event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount > 0, overlayOpen)
+            if (route == Route.CLOSE_ISLAND || route == Route.TO_HOST_AND_OPEN_ISLAND) onShortcutAction(DesktopShortcutAction.OPEN_QUICK_MENU)
+            return route == Route.ISLAND || route == Route.CLOSE_ISLAND
         }
         val isDown = event.action == KeyEvent.ACTION_DOWN
         val mods = ModifierState(event.isCtrlPressed, event.isAltPressed, event.isShiftPressed)
@@ -250,14 +254,9 @@ class DesktopInputController(
         return true
     }
 
-    private fun checkGamepadStartSelectCombo(event: KeyEvent) {
-        val down = event.action == KeyEvent.ACTION_DOWN
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_BUTTON_START -> startPressed = down
-            KeyEvent.KEYCODE_BUTTON_SELECT -> selectPressed = down
-        }
-        if (down && event.repeatCount == 0 && startPressed && selectPressed) onShortcutAction(DesktopShortcutAction.OPEN_QUICK_MENU)
-    }
+    /** True when a controller stick or D-pad should move around in the open Command Island. A stick at rest still reaches the PC. */
+    fun islandOwnsGamepad(event: MotionEvent): Boolean = overlayOpen && InputDeviceClassifier.isGamepadSource(event.source) &&
+        STICK_AXES.any { kotlin.math.abs(event.getAxisValue(it)) > STICK_AT_REST }
 
     private fun buildPacketModifiers(event: KeyEvent): Byte {
         var mod = 0
@@ -280,6 +279,11 @@ class DesktopInputController(
     }
 
     companion object {
+        private const val STICK_AT_REST = 0.15f
+        private val STICK_AXES = intArrayOf(
+            MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ, MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y,
+            MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_BRAKE, MotionEvent.AXIS_GAS
+        )
         private val MODIFIER_VKS = shortArrayOf(
             0xA0.toShort(), 0xA1.toShort(),
             0xA2.toShort(), 0xA3.toShort(),

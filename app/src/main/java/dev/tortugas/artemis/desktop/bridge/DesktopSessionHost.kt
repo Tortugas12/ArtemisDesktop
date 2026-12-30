@@ -26,7 +26,9 @@ import dev.tortugas.artemis.desktop.domain.DisplayPreset
 import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.ServerCommandEntry
+import dev.tortugas.artemis.desktop.domain.SavedWindow
 import dev.tortugas.artemis.desktop.domain.SessionHudState
+import dev.tortugas.artemis.desktop.domain.SessionStatsSnapshot
 import dev.tortugas.artemis.desktop.domain.WindowMode
 import dev.tortugas.artemis.desktop.ui.SessionOverlayRoot
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -56,6 +59,8 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     private val settleTimeout = Runnable { onGate(phase.onWindowSettled()) }
     private var lastRequestedResize: Pair<Int, Int>? = null
     private var sessionRegistered = false
+    private var isConnected = false
+    private val failures = SessionFailurePresenter(game, { _hudState.value.hostName }) { reconnectAfterHidden(false) }
 
     private val _hudState = MutableStateFlow(SessionHudState())
     val hudState: StateFlow<SessionHudState> = _hudState.asStateFlow()
@@ -70,6 +75,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
         if (!sessionRegistered) { sessionRegistered = true; DesktopSessionRegistry.onSessionAttached() }
         val prefs = prefsRepo.current; val isResizeReconnect = game.intent.getBooleanExtra(EXTRA_IS_RESIZE_RECONNECT, false)
         game.intent.removeExtra(EXTRA_IS_RESIZE_RECONNECT)
+        clipboardBridge.onSessionStarted(isResizeReconnect)
         val initialInputMode = parseEnumExtra(EXTRA_DESKTOP_MODE, InputMode.DESKTOP_ABSOLUTE)
         val initialWindowMode = parseEnumExtra(EXTRA_WINDOW_MODE, prefs.windowMode)
         val actuallyWindowed = game.isInMultiWindowMode; val actualInitialWindow = if (actuallyWindowed) WindowMode.WINDOWED else initialWindowMode
@@ -153,7 +159,9 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     }
 
     fun onConnectionStarted() {
+        isConnected = true
         inputController?.reapplyAfterConnect(prefsRepo.current)
+        if (game.hasWindowFocus()) syncClipboard(hasFocus = true)
         onGate(phase.onConnected())
         display.scheduleAutoDpiCommand(delayMs = 350L)
     }
@@ -161,23 +169,31 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     fun onWindowFocusChanged(hasFocus: Boolean) {
         val prefs = prefsRepo.current
         inputController?.onWindowFocusChanged(hasFocus, prefs)
-        if (hasFocus) clipboardBridge.onWindowFocusGained(httpConn, prefs.clipboardSyncEnabled) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = it) }
-        else clipboardBridge.onWindowFocusLost(httpConn, prefs.clipboardSyncEnabled) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = it) }
+        game.setStreamMuted(!hasFocus && prefs.muteWhenUnfocused)
+        syncClipboard(hasFocus)
     }
 
-    fun onPerfTextUpdate(rawText: String) {
-        if (!_hudState.value.statsHudVisible) return
-        val fps = Regex("FPS[:\\s]+(\\d+)", RegexOption.IGNORE_CASE).find(rawText)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        val dec = Regex("(\\d+(?:\\.\\d+)?)\\s*ms", RegexOption.IGNORE_CASE).find(rawText)?.groupValues?.getOrNull(1)?.toFloatOrNull()
-        val cur = _hudState.value.stats
-        val next = cur.copy(fps = fps ?: cur.fps, decodeLatencyMs = dec ?: cur.decodeLatencyMs, codecLabel = prefsRepo.current.videoCodec.name, resolutionLabel = "${game.streamWidth}x${game.streamHeight}")
-        if (next != cur) _hudState.value = _hudState.value.copy(stats = next)
+    private fun syncClipboard(hasFocus: Boolean) {
+        if (!isConnected) return
+        val enabled = prefsRepo.current.clipboardSyncEnabled
+        if (hasFocus) clipboardBridge.onWindowFocusGained(httpConn, enabled, ::showClipboardStatus)
+        else clipboardBridge.onWindowFocusLost(httpConn, enabled, ::showClipboardStatus)
     }
+    private fun showClipboardStatus(text: String) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = text) }
+
+    fun onStreamStats(fps: Float, decodeTimeMs: Float, codec: String) {
+        val next = SessionStatsSnapshot(fps.roundToInt(), decodeTimeMs, codec, "${game.streamWidth}x${game.streamHeight}")
+        if (next != _hudState.value.stats) _hudState.value = _hudState.value.copy(stats = next)
+    }
+
+    fun onStartFailed(stage: String, portFlags: Int, errorCode: Int) { unregisterSession(); failures.startFailed(stage, portFlags, errorCode) }
+    fun onConnectionLost(errorCode: Int) { isConnected = false; unregisterSession(); failures.connectionLost(errorCode) }
+    fun islandOwnsGamepad(event: MotionEvent): Boolean = inputController?.islandOwnsGamepad(event) ?: false
 
     private fun unregisterSession() { if (sessionRegistered) { sessionRegistered = false; DesktopSessionRegistry.onSessionDetached() } }
 
     /** The window was minimised or covered. The stream has stopped; the window comes back with [reconnectAfterHidden]. */
-    fun onStreamHidden() { phase = ConnectionPhaseGate(); display.cancelPending(); unregisterSession() }
+    fun onStreamHidden() { isConnected = false; phase = ConnectionPhaseGate(); display.cancelPending(); unregisterSession() }
 
     /** Restores the stream the way the user left it, or opens the app that was launched in the meantime. */
     fun reconnectAfterHidden(launchedSomethingElse: Boolean) {
@@ -194,6 +210,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     }
 
     fun detach() {
+        failures.dismiss()
         statusBannerRunnable?.let { mainHandler.removeCallbacks(it) }; statusBannerRunnable = null
         display.cancelPending()
         mainHandler.removeCallbacks(settleTimeout)
@@ -212,6 +229,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
 
     private fun setCommandIslandVisible(visible: Boolean, openQuick: Boolean) {
         overlayView?.apply { isFocusable = visible; isFocusableInTouchMode = visible }
+        if (visible) overlayView?.requestFocus() else streamContainerRef?.requestFocus()
         inputController?.onOverlayVisibilityChanged(visible, prefsRepo.current)
         _hudState.value = _hudState.value.copy(commandIslandVisible = visible, quickMenuVisible = visible && openQuick)
     }
@@ -247,14 +265,19 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     override fun onToggleQuickMenu(open: Boolean) = setCommandIslandVisible(open || _hudState.value.commandIslandVisible, openQuick = open)
     override fun onSendCtrlAltDel() = game.sendKeys(shortArrayOf(0xA2.toShort(), 0xA4.toShort(), 0x2E.toShort()))
     override fun onSendWinKey() = game.sendKeys(shortArrayOf(KeyboardTranslator.VK_LWIN.toShort()))
-    override fun onSyncClipboardFromHost() = clipboardBridge.pullFromHost(httpConn) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = it) }
-    override fun onSyncClipboardToHost() = clipboardBridge.pushToHost(httpConn) { _hudState.value = _hudState.value.copy(lastClipboardSyncSummary = it) }
+    override fun onSyncClipboardFromHost() = clipboardBridge.pullFromHost(httpConn, ::showClipboardStatus)
+    override fun onSyncClipboardToHost() = clipboardBridge.pushToHost(httpConn, onStatus = ::showClipboardStatus)
     override fun onExecServerCommand(cmdId: Int) = game.sendExecServerCmd(cmdId)
     override fun onDisconnect(quitHostApp: Boolean) {
         game.disconnectForDesktop(quitHostApp)
         returnPackage?.takeIf { it.isNotBlank() && prefsRepo.current.returnToCallerOnExit }?.let { game.packageManager.getLaunchIntentForPackage(it)?.let { i -> game.startActivity(i) } }
     }
-    override fun onAcceptResizeToWindow(width: Int, height: Int) = triggerResizeReconnect(width, height)
+    override fun onResizeNow(width: Int, height: Int) = triggerResizeReconnect(width, height)
+    override fun onSaveSizeForNextLaunch(width: Int, height: Int) {
+        val window = game.window.decorView
+        prefsRepo.update { it.copy(savedWindow = SavedWindow(width, height, window.width, window.height)) }
+        onDismissResizePrompt(); showStatusToast("Saved ${width}x${height} for the next launch")
+    }
     private fun triggerResizeReconnect(width: Int, height: Int) {
         if (!phase.requestResolution(width, height)) return
         val (savedW, savedH) = DesktopPrefsRepository.saveWindowResolutionForNextLaunch(game, width, height, commitSync = true)

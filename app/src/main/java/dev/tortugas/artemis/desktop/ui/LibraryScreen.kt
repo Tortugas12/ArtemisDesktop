@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
 import dev.tortugas.artemis.desktop.bridge.DesktopLibraryState
@@ -37,6 +39,7 @@ import dev.tortugas.artemis.desktop.ui.components.AmbientHeroBackdrop
 import dev.tortugas.artemis.desktop.ui.components.DesktopEmptyState
 import dev.tortugas.artemis.desktop.ui.components.DesktopErrorBanner
 import dev.tortugas.artemis.desktop.ui.components.FloatingHostRail
+import dev.tortugas.artemis.desktop.ui.components.FocusWhenActive
 import dev.tortugas.artemis.desktop.ui.components.GamepadGlyphBar
 import dev.tortugas.artemis.desktop.ui.components.HostRailActions
 import dev.tortugas.artemis.desktop.ui.components.LaunchInspectorPanel
@@ -47,6 +50,7 @@ fun LibraryScreen(
     libraryState: DesktopLibraryState,
     devicesState: ConnectedDevicesState,
     prefs: DesktopPreferences,
+    modalOpen: Boolean,
     searchQuery: String,
     searchFocusRequester: FocusRequester,
     onSearchQueryChange: (String) -> Unit,
@@ -69,6 +73,7 @@ fun LibraryScreen(
         if (searchQuery.isBlank()) keyedApps else keyedApps.filter { it.second.name.contains(searchQuery.trim(), ignoreCase = true) }
     }
     val gamepadActive = devicesState.activeSource == ActiveInputSource.GAMEPAD
+    val firstCard = remember { FocusRequester() }
     var railExpandedManual by remember { mutableStateOf(true) }
     var selectedAppKey by remember(selectedHost?.uuid) { mutableStateOf<String?>(null) }
 
@@ -116,6 +121,7 @@ fun LibraryScreen(
                     allApps.isEmpty() -> DesktopEmptyState("No Apps Yet", "${selectedHost.name} has not sent any apps. Add some in Vibepollo/Apollo, then refresh.", "Refresh Apps", { onRefreshHost(selectedHost) }, Modifier.fillMaxWidth())
                     filteredApps.isEmpty() -> DesktopEmptyState("No Matching Apps", "Adjust search or refresh apps from ${selectedHost.name}.", "Refresh Apps", { onRefreshHost(selectedHost) }, Modifier.fillMaxWidth())
                     else -> {
+                        FocusWhenActive(active = gamepadActive && !modalOpen, key = selectedHost.uuid, requester = firstCard)
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(layout.gridColumns),
                             contentPadding = PaddingValues(bottom = if (gamepadActive) 56.dp else 16.dp),
@@ -123,8 +129,11 @@ fun LibraryScreen(
                             verticalArrangement = Arrangement.spacedBy(18.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            items(filteredApps, key = { it.first }) { (key, app) ->
+                            itemsIndexed(filteredApps, key = { _, entry -> entry.first }) { index, (key, app) ->
                                 PosterAppCard(
+                                    modifier = Modifier
+                                        .then(if (index == 0) Modifier.focusRequester(firstCard) else Modifier)
+                                        .onFocusChanged { if (it.isFocused && gamepadActive) selectedAppKey = key },
                                     app = app,
                                     resolvedMode = prefs.resolveInputMode(app),
                                     isRunning = isAppRunning(app),

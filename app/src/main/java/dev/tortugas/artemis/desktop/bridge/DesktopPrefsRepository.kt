@@ -57,7 +57,7 @@ class DesktopPrefsRepository(private val appContext: Context) {
     fun clearLoadError() { _lastLoadError.value = null }
 
     fun update(transform: (DesktopPreferences) -> DesktopPreferences): DesktopPreferences {
-        val next = transform(_preferences.value).sanitized()
+        val next = transform(_preferences.value).droppingStaleWindow(_preferences.value).sanitized()
         _preferences.value = next
         persist(next)
         syncToLegacyPrefs(appContext, next)
@@ -119,6 +119,7 @@ class DesktopPrefsRepository(private val appContext: Context) {
                 putString("list_resolution", computed.label)
                 putString("list_fps", targetFps.toString())
                 putInt("seekbar_bitrate_kbps", prefs.bitrateMbps * 1000)
+                putInt("seekbar_metered_bitrate_kbps", prefs.meteredBitrateMbps * 1000)
                 putString("video_format", videoFormat)
                 putBoolean("checkbox_ultra_low_latency", prefs.qualcommUllDecoder)
                 putBoolean("checkbox_enable_hdr", prefs.hdr10BitEnabled)
@@ -128,7 +129,8 @@ class DesktopPrefsRepository(private val appContext: Context) {
                 putBoolean("checkbox_full_screen", prefs.windowMode != WindowMode.WINDOWED)
                 putBoolean("checkbox_multi_controller", prefs.multiControllerEnabled)
                 putBoolean("checkbox_enable_rumble", prefs.gamepadRumbleEnabled)
-                putBoolean("checkbox_smart_clipboard_sync", prefs.clipboardSyncEnabled)
+                // ApolloClipboardBridge does the syncing; the older code would send everything a second time
+                putBoolean("checkbox_smart_clipboard_sync", false)
                 putBoolean("checkbox_smart_clipboard_sync_toast", false)
                 putBoolean("checkbox_show_onscreen_controls", false)
                 putBoolean("checkbox_enable_floating_button", false)

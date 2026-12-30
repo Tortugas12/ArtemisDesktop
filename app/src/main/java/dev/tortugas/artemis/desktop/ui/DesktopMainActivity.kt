@@ -67,13 +67,14 @@ class DesktopMainActivity : ComponentActivity() {
             var searchQuery by remember { mutableStateOf("") }
 
             ArtemisDesktopTheme {
-                BackHandler(enabled = showSettingsModal || showDiagnosticsModal || showLogsModal || showAddHostModal || pairingHost != null || removingHost != null) {
+                BackHandler(enabled = modalOpen) {
                     closeTopModal()
                 }
                 LibraryScreen(
                     libraryState = settingsNotice?.let { libraryState.copy(error = DesktopError.UserActionable(it)) } ?: libraryState,
                     devicesState = devicesState,
                     prefs = prefs,
+                    modalOpen = modalOpen,
                     searchQuery = searchQuery,
                     searchFocusRequester = searchFocusRequester,
                     onSearchQueryChange = { searchQuery = it },
@@ -223,7 +224,7 @@ class DesktopMainActivity : ComponentActivity() {
             showSettingsModal = true; return true
         }
         if (event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_F) {
-            if (!showSettingsModal && !showDiagnosticsModal && !showLogsModal && !showAddHostModal && pairingHost == null && removingHost == null) {
+            if (!modalOpen) {
                 try {
                     searchFocusRequester.requestFocus()
                 } catch (ex: IllegalStateException) {
@@ -251,6 +252,9 @@ class DesktopMainActivity : ComponentActivity() {
         val nextIdx = if (forward) (idx + 1) % st.hosts.size else (idx - 1 + st.hosts.size) % st.hosts.size
         computerBridge.selectHost(st.hosts[nextIdx].uuid)
     }
+
+    private val modalOpen: Boolean
+        get() = showSettingsModal || showDiagnosticsModal || showLogsModal || showAddHostModal || pairingHost != null || removingHost != null
 
     private fun closeTopModal(): Boolean = when {
         showLogsModal -> { showLogsModal = false; true }
