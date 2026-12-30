@@ -3,3 +3,6 @@ deeplinks
 settings
 hosts
 session
+inputs
+claims
+ux

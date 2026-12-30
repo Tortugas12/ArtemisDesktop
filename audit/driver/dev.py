@@ -176,7 +176,10 @@ def stop(): sh(f"am force-stop {PKG}"); time.sleep(0.5)
 def start(): return sh(f"am start -W -n {PKG}/{MAIN}")
 def clear(): sh(f"pm clear {PKG}"); time.sleep(0.5)
 def crashes(): return sh("logcat -b crash -d")
-def clear_logs(): sh("logcat -b all -c")
+def clear_logs():
+    """Archives the device log before clearing it, so no evidence is lost."""
+    with open(f"{OUT}/logcat-all.txt", "a") as f: f.write(sh("logcat -d") + "\n#### cleared\n")
+    sh("logcat -b all -c")
 
 
 def focus():
@@ -265,12 +268,36 @@ def setup_paired(apps=None, **state):
 def in_stream(): return "com.limelight.Game" in top_activity()
 
 
-def launch(app="Virtual Desktop", mode="desktop", window=None, extra="", t=40):
-    """Launch through the public deep link, then wait for the first rendered frame."""
+def app_id(name): return next((a[0] for a in A.state()["apps"] if a[1] == name), 1)
+
+
+def launch_link(app="Virtual Desktop", mode="desktop", window=None, extra="", t=40, by_name=False):
+    """Launch through the public deep link."""
     from urllib.parse import quote
-    q = f"host={HOST_A}&app={quote(app)}" + (f"&mode={mode}" if mode else "") + (f"&window={window}" if window else "") + extra
-    sh(f"am start -a android.intent.action.VIEW -d \"artemisdesktop://launch?{q}\"".replace("&", "\\&") if False else
-       f"am start -a android.intent.action.VIEW -d 'artemisdesktop://launch?{q}'")
+    q = f"host={HOST_A}&app={quote(app) if by_name else app_id(app)}" + (f"&mode={mode}" if mode else "") + (f"&window={window}" if window else "") + extra
+    sh(f"am start -a android.intent.action.VIEW -d 'artemisdesktop://launch?{q}'")
+    return wait_stream(t)
+
+
+def pick_app(app="Virtual Desktop"):
+    """Library in front, host A selected, app card selected."""
+    start()
+    for _ in range(3):
+        if wait(f"^{re.escape(app)}$", 8): break
+        h = find("^Audit A$")
+        if h: tap(h[0]); time.sleep(1)
+    click(f"^{re.escape(app)}$"); time.sleep(0.6)
+
+
+def launch(app="Virtual Desktop", mode="desktop", window=None, t=40):
+    """Launch from the library with the Launch Inspector, then wait for moving video."""
+    pick_app(app); ns = dump(); right = lambda pat: sorted(find(pat, ns), key=lambda n: n.c[0])[-1:]
+    if find("^New Window$", ns):
+        for n in (right("^Desktop$" if mode == "desktop" else "^Gaming$") if mode else []) + (right("^New Window$" if window == "windowed" else "^Fullscreen$") if window else []): tap(n); time.sleep(0.25)
+        n = find("^(Launch|Resume) " + re.escape(app)) or find("^(Launch|Resume)$")
+        if n: tap(n[-1])
+    else:
+        x, y = find(f"^{re.escape(app)}$", ns)[-1].c; sh(f"input tap {x} {y}; input tap {x} {y}")
     return wait_stream(t)
 
 

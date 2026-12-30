@@ -72,7 +72,7 @@ def main():
     def return_pkg():
         for pref in (True, False):
             end_stream(); set_prefs(returnToCallerOnExit=pref)
-            launch(extra="&returnPackage=com.android.settings", window="borderless"); kb = Keyboard(); kb.short("Q"); time.sleep(3); kb.close()
+            launch_link(extra="&returnPackage=com.android.settings", window="borderless"); kb = Keyboard(); kb.short("Q"); time.sleep(3); kb.close()
             top = top_activity(); shot(f"deeplink-return-{pref}")
             check(f"deeplink.return_to_caller.{pref}", ("com.android.settings" in top) == pref, f"settings focused={pref}", top)
     case(return_pkg)

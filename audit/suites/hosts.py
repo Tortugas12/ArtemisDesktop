@@ -30,7 +30,7 @@ def main():
         A.set(otp="4321", passphrase="secret"); ed = [x for x in dump() if "EditText" in x.cls]
         for pw, ok in (("wrong", 0), ("secret", 1)):
             for i, v in enumerate(("4321", pw)):
-                ed = [x for x in dump() if "EditText" in x.cls]; tap(ed[i]); sh("input keycombination 113 29"); sh("input keyevent 67"); sh(f"input text {v}"); time.sleep(0.4)
+                ed = [x for x in dump() if "EditText" in x.cls]; tap(ed[i]); sh("input keyevent 123 " + "67 " * 12); sh(f"input text {v}"); time.sleep(0.4)
             click("Pair with OTP|Retry OTP"); w = wait("Virtual Desktop" if ok else "Pairing failed|Incorrect", 25); shot(f"pair-otp-{pw}")
             check(f"pair.otp_{pw}", bool(w) and A.state()["paired"] == bool(ok), "paired" if ok else "refused with OTP-specific message", w)
         # cancel mid-pair, then pair again
@@ -45,17 +45,21 @@ def main():
     def multi_host():
         setup_paired(); add_host(HOST_B); time.sleep(3); shot("hosts-two"); t = texts()
         check("hosts.two_listed", any("Audit A" in x for x in t) and any("Audit B" in x for x in t), "both hosts in rail", t[:20])
-        g = Gamepad(); time.sleep(1); g.press("R1"); time.sleep(1.5); a = bool(find("Audit B Needs Pairing")); g.press("L1"); time.sleep(1.5); b = bool(find("Virtual Desktop")); shot("hosts-gamepad")
-        check("hosts.gamepad_cycle", a or b, "R1/L1 switches host", (a, b)); g.close()
+        g = Gamepad(); time.sleep(1); s0 = bool(find("Audit B Needs Pairing")); g.press("R1"); time.sleep(1.5); a = bool(find("Audit B Needs Pairing")); g.press("L1"); time.sleep(1.5); b = bool(find("Audit B Needs Pairing")); shot("hosts-gamepad")
+        check("hosts.gamepad_cycle", s0 != a and a != b, "R1/L1 switches host", (s0, a, b)); g.close()
         B.do("stop"); time.sleep(15); n = find("Audit B"); tap(n[0]); time.sleep(2); shot("hosts-offline"); t = texts()
         check("hosts.unpaired_offline_state", any("Offline" in x for x in t), "offline shown for unreachable unpaired host", t[:20]); B.do("start")
         removable = find("Remove|Delete|Forget|Unpair")
         for h in find("Audit B"): sh(f"input swipe {h.c[0]} {h.c[1]} {h.c[0]} {h.c[1]} 900")
         time.sleep(1); removable += find("Remove|Delete|Forget|Unpair"); shot("hosts-remove")
         check("hosts.can_remove", bool(removable), "some way to remove a host", removable or "no remove/forget action on click or long-press")
+
+        for i in range(4):
+            stop(); start(); wait("Audit A", 15); tap(find("^Audit A$")[0]); time.sleep(3); stop(); start(); time.sleep(5); w = bool(find("^Virtual Desktop$")); rec(f"hosts.last_selected_remembered.{i}", "PASS" if w else "FAIL", "reopens on the host used last (A, paired)", [x for x in texts() if "Audit" in x])
     case(multi_host)
 
     def libraries():
+        setup_paired()
         for name, apps in [("none", []), ("one", [[1, "Solo", 0]]), ("n500", [[i, f"Game {i:03d}", 0] for i in range(1, 501)]),
                            ("odd", [[1, "Same", 0], [2, "Same", 0], [3, "L" + "ong " * 60, 0], [4, "日本語ゲーム 🎮 العربية", 0], [5, "<b>&amp;", 0]]), ("dup_id", [[9, "First", 0], [9, "Second", 0]])]:
             A.set(apps=apps, currentgame=0); stop(); clear_logs(); start(); time.sleep(7); c = crashes(); shot(f"library-{name}")

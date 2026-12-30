@@ -169,9 +169,12 @@ class Host:
                     return "<paired>0</paired>"
                 pin = self.st["otp"]
             else:
-                self.pin_event.clear()
+                self.pair_gen = me = getattr(self, "pair_gen", 0) + 1
+                self.pin_event.set(); self.pin_event = ev = threading.Event()   # a new request replaces a waiting one
                 self.st["waiting_pin"] = True
-                ok = self.st["pin"] or self.pin_event.wait(120)
+                ok = self.st["pin"] or ev.wait(120)
+                if me != self.pair_gen:
+                    return "<paired>0</paired>"
                 self.st["waiting_pin"] = False
                 pin, self.st["pin"] = self.st["pin"], None
                 if not ok or not pin:

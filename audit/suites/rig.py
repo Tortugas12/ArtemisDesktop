@@ -61,4 +61,14 @@ def main():
         print("windowed ok:", launch(window="windowed")); shot("r6-windowed")
         print(sh("dumpsys activity activities | grep -E 'mode=|bounds=|Task\\{' | head -20"))
     case(r6_freeform)
+
+    def r7_links():
+        """Deep links, one by one, with the app's own log lines and any toast."""
+        for tag, by_name, cold in (("id_warm", 0, 0), ("name_warm", 1, 0), ("id_cold", 0, 1), ("name_cold", 1, 1), ("id_cold_again", 0, 1), ("name_cold_again", 1, 1)):
+            stop(); A.do("clearlog"); A.set(currentgame=0)
+            if not cold: start(); wait("Virtual Desktop", 15)
+            clear_logs(); t = time.time(); ok = launch_link(by_name=bool(by_name), t=20); ui = texts(None)[-6:]
+            log = [l[31:240] for l in sh("logcat -d").splitlines() if re.search(r"LimeLog|START u0|Toast|FATAL|artemis.*finish", l)]
+            check(f"rig.link_{tag}", ok, "stream starts", f"{time.time()-t:.0f}s reqs={[r['path'] for r in A.log()][-8:]}"); shot(f"r7-{tag}"); print("\n".join(log[:45]), ui)
+    case(r7_links)
     print("CRASHES:", crashes()[-3000:])
