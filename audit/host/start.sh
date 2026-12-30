@@ -33,6 +33,8 @@ origin_web_ui_allowed = lan
 log_path = $OUT/sunshine.log
 CONF
 echo '{"env":{},"apps":[{"name":"Desktop"}]}' > ~/.config/sunshine/apps.json
+# The host injects keys for real: the island's Ctrl+Alt+Del button rebooted the runner in runs 5 and 6.
+sudo systemctl mask ctrl-alt-del.target; sudo systemctl daemon-reload
 sudo udevadm settle; sudo setfacl -b /dev/uinput 2>/dev/null; sudo chmod 666 /dev/uinput; ls -l /dev/uinput   # the package's udev rule resets this
 sunshine --creds audit audit >"$OUT/creds.log" 2>&1
 # Sunshine's PulseAudio capture sometimes aborts between sessions, so bring it back and leave a mark the suites can report.
