@@ -39,6 +39,7 @@ for IMG in $IMAGES; do
     adb shell settings put global transition_animation_scale 0
     adb shell settings put system screen_off_timeout 2147483647
     adb shell settings put global stay_on_while_plugged_in 7
+    adb shell settings put secure immersive_mode_confirmations confirmed
     exit 0
   fi
   kill $EPID 2>/dev/null; sleep 5; kill -9 $EPID 2>/dev/null

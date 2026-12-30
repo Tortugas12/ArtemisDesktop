@@ -10,7 +10,7 @@ def L(q): return f"artemisdesktop://launch?host={HOST_A}&{q}"
 
 
 def main():
-    install(); setup_paired(apps=[[1, "Virtual Desktop", 0], [2, "Steam Big Picture", 1], [7, "Ünïcode & Friends", 0]])
+    install(); setup_paired(apps=[[1, "Virtual Desktop", 0], [2, "Steam Big Picture", 1], [7, "Ünïcode & Friends", 0]], light=False)
     stop()
 
     def bad_links():

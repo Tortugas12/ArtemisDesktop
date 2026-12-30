@@ -251,8 +251,8 @@ def pair_pin(ctl, good=True):
     return p
 
 
-def setup_paired(apps=None, **state):
-    """Fresh app state, host A added and paired."""
+def setup_paired(apps=None, light=True, **state):
+    """Fresh app state, host A added and paired. light: 60 fps / 20 Mbps, so software encoding on a CI runner keeps up."""
     A.do("reset")
     if apps or state:
         A.set(**({"apps": apps} if apps else {}), **state)
@@ -263,6 +263,8 @@ def setup_paired(apps=None, **state):
     pair_pin(A)
     if not wait("Virtual Desktop|Steam Big Picture" if not apps else re.escape(apps[0][1]), 25):
         raise RuntimeError(f"apps not listed after pairing: {texts()[:40]}")
+    if light:
+        time.sleep(1); stop(); set_prefs(preferredRefreshRate=60, bitrateMbps=20); start(); wait(re.escape(apps[0][1]) if apps else "Virtual Desktop", 20)
 
 
 def in_stream(): return "com.limelight.Game" in top_activity()
@@ -309,8 +311,12 @@ def wait_stream(t=40):
             a = image(); time.sleep(0.4); b = image()
             w, h = a.size
             pts = [(w*x//20, h*y//20) for x in range(6, 15) for y in range(6, 15)]
-            if sum(a.getpixel(p) != b.getpixel(p) for p in pts) > 15:
+            sat = sum(max(b.getpixel(p)[:3]) - min(b.getpixel(p)[:3]) > 70 for p in pts)   # the host's colour bars, not a spinner
+            if sat > len(pts) * 0.4 and sum(a.getpixel(p) != b.getpixel(p) for p in pts) > 3:
                 return True
+            if sat <= len(pts) * 0.4 and time.time() - end + t > 6:
+                g = find("^Got it$")
+                if g: tap(g[0])
         time.sleep(0.5)
     return False
 

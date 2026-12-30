@@ -23,7 +23,7 @@ def scroll_to(pat, tries=12):
 
 
 def main():
-    install(); setup_paired(); shot("settings-library")
+    install(); setup_paired(light=False); shot("settings-library")
 
     def ui_controls():
         chips = {TABS[0]: [("Windowed", "windowMode", "WINDOWED"), ("Fullscreen", "windowMode", "EXCLUSIVE_FULLSCREEN"), ("Borderless", "windowMode", "BORDERLESS_FULLSCREEN"),
