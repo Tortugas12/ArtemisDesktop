@@ -95,7 +95,7 @@ def network():
 
 def outages():
     """Exact outage lengths: nothing slow runs between cutting and restoring the network."""
-    cut = lambda a: subprocess.run(f"sudo iptables -{a} OUTPUT -s {HOST_A} -j DROP; sudo iptables -{a} INPUT -s {HOST_A} -j DROP", shell=True)
+    cut = lambda a: subprocess.run(f"sudo iptables -{a} OUTPUT -s {HOST_A} -j DROP; sudo iptables -{a} OUTPUT -d {HOST_A} -j DROP", shell=True)
     for sec in (1, 3, 5, 8, 12):
         r = []
         for i in range(2):
