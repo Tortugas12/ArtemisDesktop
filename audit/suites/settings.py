@@ -10,13 +10,15 @@ def open_tab(t):
     click("^" + re.escape(t) + "$")
 
 
-def scroll_to(pat, tries=9):
+def scroll_to(pat, tries=12):
+    """Mouse wheel over the settings panel first, then a touch swipe if the wheel moves nothing."""
     for i in range(tries):
-        f = find(pat)
+        f = [n for n in find(pat) if n.size[1] > 6]
         if f: return f[-1]
-        w = [n for n in dump() if n.a.get("scrollable") == "true"]
-        x, y = (w[-1].c if w else (960, 540)); h = w[-1].size[1] if w else 400
-        sh(f"input swipe {x} {y + h//4} {x} {y - h//4} 250"); time.sleep(0.5)
+        r = find("Reset Tab to Snapdragon Defaults"); x, y = (r[-1].c[0], r[-1].c[1] + 260) if r else (960, 560); before = texts()
+        sh(f"input mouse scroll {x} {y} --axis VSCROLL,-2"); time.sleep(0.5)
+        if texts() == before:
+            sh(f"input swipe {x} {y+120} {x} {y-120} 300"); time.sleep(0.6); print("wheel did not scroll; swipe moved:", texts() != before)
     return None
 
 
@@ -28,15 +30,15 @@ def main():
                            ("Match Window Size", "displayPreset", "MATCH_WINDOW_SIZE"), ("1080p Crisp Remote Desktop", "displayPreset", "DESKTOP_1080P"),
                            ("1440p Desktop & Gaming", "displayPreset", "QHD_1440P"), ("4K External Monitor", "displayPreset", "UHD_4K"), ("Auto Match Display", "displayPreset", "AUTO_MATCH_DISPLAY"),
                            ("16:9", "aspectRatio", "RATIO_16_9"), ("16:10", "aspectRatio", "RATIO_16_10"), ("4:3", "aspectRatio", "RATIO_4_3"), ("21:9", "aspectRatio", "RATIO_21_9"),
-                           ("32:9", "aspectRatio", "RATIO_32_9"), ("Fit to Window", "aspectRatio", "FIT_TO_WINDOW"), ("60 Hz", "preferredRefreshRate", 60), ("120 Hz", "preferredRefreshRate", 120), ("Auto", "preferredRefreshRate", 0)],
+                           ("32:9", "aspectRatio", "RATIO_32_9"), ("Fit to Window", "aspectRatio", "FIT_TO_WINDOW"), ("60 Hz.*", "preferredRefreshRate", 60), ("120 Hz.*", "preferredRefreshRate", 120), ("Auto", "preferredRefreshRate", 0)],
                  TABS[2]: [("AV1", "videoCodec", "AV1"), ("HEVC (H.265)", "videoCodec", "HEVC"), ("H.264", "videoCodec", "H264"), ("Auto (AV1 -> HEVC -> H.264)", "videoCodec", "AUTO"),
                            ("Surround (5.1)", "audioConfig", "SURROUND_51"), ("Surround (7.1)", "audioConfig", "SURROUND_71"), ("Stereo (2.0)", "audioConfig", "STEREO")]}
         for tab, cs in chips.items():
             open_tab(tab); shot("settings-" + tab)
             for label, key, val in cs:
-                n = scroll_to("^" + re.escape(label) + "$")
+                n = scroll_to("^" + (label if label.endswith(".*") else re.escape(label)) + "$")
                 if not n:
-                    open_tab(TABS[1]); open_tab(tab); n = scroll_to("^" + re.escape(label) + "$")
+                    open_tab(TABS[1]); open_tab(tab); n = scroll_to("^" + (label if label.endswith(".*") else re.escape(label)) + "$")
                 if not n: rec(f"settings.ui.{key}.{val}", "BLOCKED", "chip found", "not reachable by scrolling"); continue
                 tap(n); time.sleep(0.8); got = get_prefs().get(key)
                 check(f"settings.ui.{key}.{val}", got == val, val, got)
@@ -50,7 +52,7 @@ def main():
                 n = scroll_to(label)
                 if not n: rec(f"settings.ui.{key}", "BLOCKED", "switch found", "not reachable"); continue
                 before = get_prefs()[key]
-                s = [x for x in dump() if x.a.get("checkable") == "true" and abs(x.c[1] - n.c[1]) < 60]
+                s = sorted([x for x in dump() if x.a.get("checkable") == "true"], key=lambda x: abs(x.c[1] - n.c[1]))
                 by_label = False
                 tap(n); time.sleep(0.7)
                 if get_prefs()[key] != before: by_label = True
