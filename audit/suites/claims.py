@@ -30,7 +30,7 @@ def main():
         for i in range(6):
             A.do("clearlog"); t = time.time(); freeform(1200 if i % 2 else 900, 760)
             while time.time() - t < 8 and not last_launch(): time.sleep(0.05)
-            r = time.time() - t; ok = wait_stream(20); v.append((round(r, 2), round(time.time() - t, 2) if ok else None))
+            r = time.time() - t; ok = wait_stream(20); ok or [shot(f"claim-resize-novideo-{i}-{j}") or time.sleep(1) for j in range(4)]; v.append((round(r, 2), round(time.time() - t, 2) if ok else None))
         rec("claim.reconnect_1s", "INFO", "measured on the emulator; the docs no longer promise a time", f"(request, video) seconds: {v}")
     case(reconnect_time)
 
