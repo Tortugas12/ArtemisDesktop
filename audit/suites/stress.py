@@ -155,7 +155,7 @@ def minimise():
 
 def monkey():
     for seed in (11, 22, 33):
-        end_stream(); clear_logs(); start(); time.sleep(2); o = sh(f"monkey -p {PKG} -s {seed} --throttle 40 --pct-syskeys 0 --pct-appswitch 3 --monitor-native-crashes 6000", timeout=600); c = crashes(); check(f"monkey.library.{seed}", "CRASH" not in o and "ANR" not in o and "NOT RESPONDING" not in o and not sh(f"logcat -d | grep 'ANR in {PKG}'").strip() and "FATAL" not in c, "6000 random events, no crash/ANR", (re.findall(r"// CRASH.*|// Short Msg.*|// Long Msg.*|NOT RESPONDING.*|Events injected.*", o) or o[-300:], o[-500:] if "injected: 6000" not in o else "", c[:900])); shot(f"monkey-{seed}")
+        end_stream(); clear_logs(); start(); time.sleep(2); o = sh(f"monkey -p {PKG} -s {seed} --throttle 40 --pct-syskeys 0 --pct-appswitch 3 --monitor-native-crashes 6000", timeout=600); c = crashes(); check(f"monkey.library.{seed}", "CRASH" not in o and "ANR" not in o and "NOT RESPONDING" not in o and not sh(f"logcat -d | grep 'ANR i[n] {PKG}'").strip() and "FATAL" not in c, "6000 random events, no crash/ANR", (re.findall(r"// CRASH.*|// Short Msg.*|// Long Msg.*|NOT RESPONDING.*|Events injected.*", o) or o[-300:], o[-500:] if "injected: 6000" not in o else "", c[:900])); shot(f"monkey-{seed}")
 
 
 def soak(minutes=120):
