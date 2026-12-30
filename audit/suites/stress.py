@@ -93,6 +93,16 @@ def network():
     end_stream(); launch(window="borderless"); subprocess.run("sudo pkill -9 -x sunshine", shell=True); t = time.time(); w = wait("rror|terminated|onnection", 45); shot("net-host-killed"); check("net.host_killed", bool(w) or not in_stream(), "tells the user", f"{time.time()-t:.0f}s {w} {texts(None)[:6]}"); crash_check("net")
 
 
+def outages():
+    """Exact outage lengths: nothing slow runs between cutting and restoring the network."""
+    cut = lambda a: subprocess.run(f"sudo iptables -{a} OUTPUT -s {HOST_A} -j DROP; sudo iptables -{a} INPUT -s {HOST_A} -j DROP", shell=True)
+    for sec in (1, 3, 5, 8, 12):
+        r = []
+        for i in range(2):
+            end_stream(); ok = launch(window="borderless", t=25); clear_logs(); t = time.time(); cut("I"); time.sleep(sec); cut("D"); took = round(time.time() - t, 1); time.sleep(8); c = "buffer is inaccessible" in crashes(); back = in_stream() and wait_stream(10); r.append((took, "crash" if c else "video back" if back else (texts(None)[-4:]))) if ok else r.append("launch failed"); shot(f"outage-{sec}-{i}")
+        rec(f"net.exact_outage_{sec}s", "PASS" if all(x[1] == "video back" for x in r) else "FAIL", "video comes back", r)
+
+
 def lifecycle():
     for name, cmd in [("sleep_wake", "input keyevent 223; sleep 3; input keyevent 224; wm dismiss-keyguard"), ("density", "wm density 240; sleep 2; wm density reset"), ("locale", f"cmd locale set-app-locales {PKG} --locales de; sleep 2; cmd locale set-app-locales {PKG} --locales en"), ("rotate", "wm user-rotation lock 1; sleep 3; wm user-rotation lock 0"), ("night", "cmd uimode night no; sleep 2; cmd uimode night yes"), ("home_and_back", f"input keyevent 3; sleep 3; am start -n {PKG}/com.limelight.Game"), ("low_memory", f"am send-trim-memory {PKG} RUNNING_CRITICAL")]:
         end_stream(); clear_logs(); launch(window="borderless", t=25); sh(cmd); time.sleep(4); alive = in_stream() and wait_stream(12); shot(f"life-{name}"); c = "FATAL" in crashes(); (check if name not in ("home_and_back", "sleep_wake") else lambda i, o, e, a: rec(i, "FAIL" if c else "INFO", e, a))(f"life.{name}", alive and not c, "stream survives or resumes", f"alive={alive} {top_activity()[:110]}")
