@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito
 import androidx.preference.PreferenceManager
@@ -441,7 +442,7 @@ class DesktopBridgeTests {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `computerServiceBridge setPollingPaused stops polling keeps binder usable and blocks binder reconnect start`() = runTest {
+    fun `computerServiceBridge setPollingPaused stops polling keeps binder usable and looks at saved PCs only once`() = runTest {
         val context: Context = ApplicationProvider.getApplicationContext()
         val dispatcher = StandardTestDispatcher(testScheduler)
         val mockBinder = Mockito.mock(ComputerManagerService.ComputerManagerBinder::class.java)
@@ -459,18 +460,28 @@ class DesktopBridgeTests {
         bridge.onServiceBinderConnected(mockBinder)
         advanceUntilIdle()
 
-        // Binder connected while paused must not start polling
-        Mockito.verify(mockBinder, Mockito.never()).startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
+        // Binder connected while paused: polls until each saved PC has answered once, then stops
+        val listener = ArgumentCaptor.forClass(ComputerManagerListener::class.java)
+        Mockito.verify(mockBinder, Mockito.times(1)).startPolling(listener.capture())
+        val pc = ComputerDetails().apply { uuid = "host-1"; name = "PC"; state = ComputerDetails.State.UNKNOWN }
+        listener.value.notifyComputerUpdated(pc)
+        advanceUntilIdle()
+        assertEquals("host-1", bridge.state.value.hosts.single().uuid)
+        Mockito.verify(mockBinder, Mockito.never()).stopPolling()
+        pc.state = ComputerDetails.State.OFFLINE
+        listener.value.notifyComputerUpdated(pc)
+        advanceUntilIdle()
+        Mockito.verify(mockBinder, Mockito.times(1)).stopPolling()
         assertFalse(bridge.state.value.isScanning)
 
         // Unpausing starts polling
         bridge.setPollingPaused(false)
-        Mockito.verify(mockBinder, Mockito.times(1)).startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
+        Mockito.verify(mockBinder, Mockito.times(2)).startPolling(ArgumentMatchers.any(ComputerManagerListener::class.java))
         assertTrue(bridge.state.value.isScanning)
 
         // Pausing stops polling while keeping binder usable
         bridge.setPollingPaused(true)
-        Mockito.verify(mockBinder, Mockito.times(1)).stopPolling()
+        Mockito.verify(mockBinder, Mockito.times(2)).stopPolling()
         assertFalse(bridge.state.value.isScanning)
 
         bridge.selectHost("host-1")

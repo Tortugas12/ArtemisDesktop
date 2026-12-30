@@ -59,7 +59,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     private val settleTimeout = Runnable { onGate(phase.onWindowSettled()) }
     private var lastRequestedResize: Pair<Int, Int>? = null
     private var sessionRegistered = false
-    private var isConnected = false
+    private var isConnected = false; private var startBanner: String? = null // shown once the "connecting" box is gone
     private val failures = SessionFailurePresenter(game, { _hudState.value.hostName }) { reconnectAfterHidden(false) }
 
     private val _hudState = MutableStateFlow(SessionHudState())
@@ -88,8 +88,8 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
             activeScalingStrategy = prefs.activeScalingStrategy(actualInitialWindow), activeIntegerScale = prefs.activeIntegerScale(actualInitialWindow),
             activeNativeDpiPercent = prefs.activeNativeDpiPercent(actualInitialWindow), aspectRatio = prefs.aspectRatio
         )
-        val banner = game.intent.getStringExtra(EXTRA_BANNER) ?: if (prefs.showShortcutHintsOnStart && !isResizeReconnect) "Ctrl+Alt+Shift+M Mode • Ctrl+Alt+Shift+X Island" else null
-        banner?.let { showStatusToast(it, 3000L) }; game.intent.removeExtra(EXTRA_BANNER)
+        startBanner = game.intent.getStringExtra(EXTRA_BANNER) ?: if (prefs.showShortcutHintsOnStart && !isResizeReconnect) "Ctrl+Alt+Shift+M Mode • Ctrl+Alt+Shift+X Island" else null
+        game.intent.removeExtra(EXTRA_BANNER)
         hardwareMonitor.start()
         scope.launch { hardwareMonitor.state.collect { hw -> _hudState.value = _hudState.value.copy(activeInputSource = hw.activeSource, connectedGamepadCount = hw.gamepadCount) } }
         if (initialWindowMode != WindowMode.WINDOWED && actuallyWindowed && !isResizeReconnect) {
@@ -160,7 +160,7 @@ class DesktopSessionHost(private val game: Game) : DesktopOverlayCallbacks {
     }
 
     fun onConnectionStarted() {
-        isConnected = true
+        isConnected = true; startBanner?.let { showStatusToast(it, 3000L) }; startBanner = null
         inputController?.reapplyAfterConnect(prefsRepo.current)
         if (game.hasWindowFocus()) syncClipboard(hasFocus = true)
         onGate(phase.onConnected())

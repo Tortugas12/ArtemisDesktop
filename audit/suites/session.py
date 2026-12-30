@@ -23,7 +23,7 @@ def main():
         for win in ("borderless", "windowed"):
             end_stream(); launch(window=win)
             check(f"chord.X.{win}", island(kb) and island(kb, False), "island opens and closes", texts()[:8])
-            t0 = time.time(); kb.short("M"); w = wait("Gaming Mode", 3); check(f"chord.M.{win}", bool(w), "Gaming Mode toast", w); time.sleep(3); wait_stream(20); kb.short("M"); time.sleep(3)
+            t0 = time.time(); kb.short("M"); w = wait(r"Gaming Mode \(", 25); check(f"chord.M.{win}", bool(w), "Gaming Mode toast", w); time.sleep(3); wait_stream(20); kb.short("M"); time.sleep(3)
             check(f"chord.M_recovers.{win}", wait_stream(25), "stream alive after two switches", top_activity())
             kb.short("Z"); w = wait("Pointer Released", 3); cap = sh("dumpsys input | grep -i 'PointerCapture'"); check(f"chord.Z.{win}", bool(w), "Pointer Released", cap[:200]); kb.short("Z")
             up = [e for e in key_events(t0) if e[1] == 0]; down = {}
@@ -67,7 +67,7 @@ def main():
 
     def launch_errors():
         for name, f in [("403", dict(mode="status", code=403)), ("xml_503", dict(mode="xml", code=503, msg="No encoder")), ("garbage", dict(mode="garbage")), ("drop", dict(mode="drop"))]:
-            end_stream(); clear_logs(); A.set(faults={"launch": f}); launch(window="borderless", t=8); shot(f"launch-err-{name}"); t = [x for x in texts(None) if len(x) > 12][:8]
+            end_stream(); clear_logs(); A.set(faults={"launch": f}); launch(window="borderless", t=8); wait("Could not start the stream", 25); shot(f"launch-err-{name}"); t = [x for x in texts(None) if len(x) > 12][:8]
             check(f"launch.error_{name}", "FATAL" not in crashes() and bool([x for x in t if re.search("Could not start the stream", x)]), "readable error", t)
             j = " ".join(texts(None)); check(f"launch.error_{name}_dialog", "Reconnect" in j and "Close" in j and ("irewall" in j) == (name == "drop") and "uniqueid" not in j, "Reconnect and Close; a firewall is only blamed when nothing answers; no request address", t)
             for b in find("^(Reconnect|Close)$"):
@@ -97,6 +97,13 @@ def main():
         end_stream(); set_prefs(autoResizeOnWindowChange=True); launch(window="windowed"); time.sleep(3); A.do("clearlog"); m = re.search(r"\bt(\d+)\b", sh("dumpsys activity activities | grep -m1 'com.limelight.Game'"))
         sh(f"am task resize {m.group(1)} 100 100 1140 820"); time.sleep(6); r = last_launch(); check("resize.auto", bool(r) and wait_stream(25), "reconnects at window size", r and r["mode"]); shot("resize-auto")
     case(resize)
+
+    def library_during_stream():
+        """The library is opened for the first time while a stream already runs, as after a link: it must still list the PC."""
+        end_stream(); stop(); sh(f"am start -W -a android.intent.action.VIEW -d 'artemisdesktop://launch?host={HOST_A}&app=1&window=windowed'")
+        w = wait("^Launch$", 12); w and tap(w); up = wait_stream(45); start(); time.sleep(8); shot("library-during-stream"); t = texts()
+        check("library.lists_pc_during_stream", up and bool(find("^Audit A$")) and not find("No Gaming PCs"), "PC and apps are shown", dict(stream=up, texts=t[:20])); end_stream()
+    case(library_during_stream)
 
     def remove_pc_mid_session():
         end_stream(); start(); time.sleep(2); launch(window="windowed"); start(); time.sleep(2); click("Options for Audit A"); time.sleep(0.8); click("^Remove PC$"); time.sleep(0.8); click("^Remove$"); time.sleep(3); shot("removed-mid-session")

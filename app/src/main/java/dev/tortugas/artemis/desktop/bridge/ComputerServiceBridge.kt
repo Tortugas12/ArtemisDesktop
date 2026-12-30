@@ -54,9 +54,11 @@ class ComputerServiceBridge internal constructor(
     private var binder: ComputerManagerService.ComputerManagerBinder? = null
     private var readyJob: Job? = null
     private var pairJob: Job? = null
-    private var bound = false
-    private var polling = false
+    private var bound = false; private var polling = false
     private var pollingPausedForSession = false
+
+    /** Until every saved PC has answered once, a running stream must not leave the library empty. */
+    private val firstLookPending get() = rawDetails.isEmpty() || rawDetails.values.any { it.state == ComputerDetails.State.UNKNOWN }
 
     private val _state = MutableStateFlow(DesktopLibraryState())
     val state: StateFlow<DesktopLibraryState> = _state.asStateFlow()
@@ -143,7 +145,7 @@ class ComputerServiceBridge internal constructor(
 
     fun startPolling() {
         val cmBinder = binder ?: return
-        if (polling || pollingPausedForSession) return
+        if (polling || (pollingPausedForSession && !firstLookPending)) return
         polling = true
         _state.value = _state.value.copy(isScanning = true)
         cmBinder.startPolling(listener)
@@ -159,8 +161,7 @@ class ComputerServiceBridge internal constructor(
     fun setPollingPaused(paused: Boolean) {
         if (pollingPausedForSession == paused) return
         pollingPausedForSession = paused
-        if (paused) stopPolling()
-        else if (bound && binder != null && pairJob == null) startPolling()
+        if (!paused) { if (bound && binder != null && pairJob == null) startPolling() } else if (!firstLookPending) stopPolling()
     }
 
     fun addManualHost(address: String, onComplete: (DesktopResult<HostSummary>) -> Unit) {
@@ -294,5 +295,6 @@ class ComputerServiceBridge internal constructor(
         if (details.state == ComputerDetails.State.OFFLINE) appsRequestedFor -= details.uuid
         _state.value = _state.value.withHosts(rawDetails.values, if (hostChosen) null else lastHostUuid()).withAppsFrom(details)
         if (binder != null) _state.value.selectedHostUuid?.let(::loadAppsOnce)
+        if (pollingPausedForSession && !firstLookPending) stopPolling()
     }
 }
