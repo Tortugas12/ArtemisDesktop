@@ -73,9 +73,10 @@ jobs:
           pip install -q --break-system-packages "uiautomator2>=3.2,<4" pillow
           cd audit && python3 -u -m suites.run "$SUITE" 2>&1 | tee $OUT/suite.log
       - name: Collect
+        timeout-minutes: 10
         if: always()
         run: |
           set +e
-          adb logcat -d > $OUT/logcat.txt 2>/dev/null; adb logcat -b crash -d > $OUT/crash.txt 2>/dev/null
+          timeout 60 adb logcat -d > $OUT/logcat.txt 2>/dev/null; timeout 60 adb logcat -b crash -d > $OUT/crash.txt 2>/dev/null
           sudo chmod -R a+r $OUT
           GITHUB_TOKEN=${{ github.token }} bash audit/driver/pushresults.sh "$SUITE"

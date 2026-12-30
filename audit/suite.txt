@@ -1,5 +1,1 @@
-session
-meta
-stress_launch
-perf_stream
-island
+hosts
