@@ -90,6 +90,8 @@ class LogListKeysTest {
         press(KeyEvent.KEYCODE_DPAD_RIGHT)
         press(KeyEvent.KEYCODE_MOVE_END)
         assertTrue("End shows the oldest line", !state.canScrollForward)
+        press(KeyEvent.KEYCODE_DPAD_DOWN) // nothing further down: must not search the list
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
         press(KeyEvent.KEYCODE_MOVE_HOME)
         assertEquals(0, state.firstVisibleItemIndex)
     }
