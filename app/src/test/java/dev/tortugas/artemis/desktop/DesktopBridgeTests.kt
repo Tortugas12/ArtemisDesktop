@@ -72,6 +72,21 @@ class DesktopBridgeTests {
     }
 
     @Test
+    fun `damaged settings fall back to defaults, keep a copy and start normally next time`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val store = context.getSharedPreferences("artemis_desktop_prefs", Context.MODE_PRIVATE)
+        val good = DesktopPreferencesCodec.encode(DesktopPreferences())
+        for (damaged in listOf("not json", good.dropLast(good.length / 2), good.replace("BORDERLESS_FULLSCREEN", "HOLOGRAM"))) {
+            store.edit().putString("desktop_preferences_v1", damaged).commit()
+            val repo = DesktopPrefsRepository(context)
+            assertEquals(DesktopPreferences.snapdragonDefaults(), repo.current)
+            assertTrue(repo.lastLoadError.value!!.contains("reset to defaults"))
+            assertEquals(damaged, store.getString("desktop_preferences_v1_damaged", null))
+            assertEquals(null, DesktopPrefsRepository(context).lastLoadError.value)
+        }
+    }
+
+    @Test
     fun `syncToLegacyPrefs writes Snapdragon X Elite defaults and disables mobile OSC`() {
         val context: Context = ApplicationProvider.getApplicationContext()
         val prefs = DesktopPreferences(

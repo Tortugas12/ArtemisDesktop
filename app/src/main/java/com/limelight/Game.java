@@ -222,6 +222,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     private boolean quitOnStop = false;
     private boolean reconnectingForDesktopResize = false;
+    private boolean hiddenByStop = false;
+    private boolean newLaunchIntent = false;
     private boolean isHidingOverlays;
     private boolean floatingButtonShown;
     private boolean overlayToggleZoomButtonShown;
@@ -876,6 +878,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             if (!attemptedConnection) {
                 LimeLog.info("Surface is available, starting connection...");
                 attemptedConnection = true;
+                connecting = true;
 
                 // Der Decoder erhält die jeweils aktive Oberfläche vom Container
                 decoderRenderer.setRenderTarget(streamContainer.getSurface());
@@ -1781,6 +1784,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     protected void onStop() {
         super.onStop();
 
+        // Minimising a desktop stream stops the connection but keeps the window. onStart() reconnects.
+        hiddenByStop = desktopSessionHost != null && attemptedConnection && !displayedFailureDialog
+                && !reconnectingForDesktopResize && !isChangingConfigurations() && !isFinishing();
+
         SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
 
@@ -1872,9 +1879,33 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         }
 
-        if (!reconnectingForDesktopResize && !isChangingConfigurations()) {
+        if (hiddenByStop) {
+            desktopSessionHost.onStreamHidden();
+        } else if (!reconnectingForDesktopResize && !isChangingConfigurations()) {
             finish();
         }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (hiddenByStop && desktopSessionHost != null) {
+            hiddenByStop = false;
+            desktopSessionHost.reconnectAfterHidden(newLaunchIntent);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // The library launched something while this window was still around
+        if (desktopSessionHost == null || !intent.hasExtra(DesktopSessionHost.EXTRA_DESKTOP_MODE)) return;
+        boolean sameApp = getIntent().getIntExtra(EXTRA_APP_ID, -1) == intent.getIntExtra(EXTRA_APP_ID, -1)
+                && Objects.equals(getIntent().getStringExtra(EXTRA_PC_UUID), intent.getStringExtra(EXTRA_PC_UUID));
+        if (sameApp && !hiddenByStop) return;
+        setIntent(intent);
+        newLaunchIntent = true;
+        if (!hiddenByStop) desktopSessionHost.reconnectAfterHidden(true);
     }
 
     public static String formatCurrentTime(long currentTimeMillis) {
@@ -3721,6 +3752,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                // The window was closed or hidden while the last steps completed
+                if (!connecting) return;
+
                 if (spinner != null) {
                     spinner.dismiss();
                     spinner = null;

@@ -61,10 +61,10 @@ def host_crashes(): return len(open(f"{OUT}/host-crashes.txt").readlines()) if o
 
 def fullscreen_launch():
     """How often does a plain launch connect twice, or fail? Nothing touches the window."""
-    for win in ("borderless", "windowed"):
-        for cold in (True, False):
+    for win, cold, n in (("borderless", True, 40), ("borderless", False, 8), ("windowed", True, 8), ("windowed", False, 8)):
+        if True:
             r = []
-            for i in range(8):
+            for i in range(n):
                 if cold or i == 0: end_stream(); time.sleep(11)
                 else: k = Keyboard(); time.sleep(2); k.short("Q"); time.sleep(4); k.close(); A.set(currentgame=0); A.do("clearlog")
                 clear_logs(); h0 = host_crashes(); ok = launch_once(window=win, t=20)
@@ -76,8 +76,8 @@ def fullscreen_launch():
 def cancel_connecting():
     """Close or resize the stream window while it is still connecting, then launch again. Each try starts from a fresh process."""
     def sess(): x = open(f"{OUT}/sunshine.log", errors="replace").read(); return x.count("CLIENT CONNECTED") - x.count("CLIENT DISCONNECTED")
-    for how in ("close", "resize", "control"):
-        bad = left = 0; tries = 6; note = []
+    for how, tries in (("close", 30), ("resize", 30), ("control", 6)):
+        bad = left = 0; note = []
         for i in range(tries):
             end_stream(); stop(); A.set(currentgame=0); time.sleep(12); base = sess(); start(); wait("^Virtual Desktop$", 20); clear_logs(); launch_link(window="windowed", t=0); t = time.time()
             while "Starting RTSP handshake" not in sh("logcat -d -s moonlight-common-c") and time.time() - t < 20: time.sleep(0.05)
@@ -101,7 +101,7 @@ def network():
 def outages():
     """Exact outage lengths: nothing slow runs between cutting and restoring the network."""
     cut = lambda a: subprocess.run(f"sudo iptables -{a} OUTPUT -s {HOST_A} -j DROP; sudo iptables -{a} OUTPUT -d {HOST_A} -j DROP", shell=True)
-    for sec in (1, 3, 5, 8, 12):
+    for sec in (1, 2, 3, 5, 8, 12):
         r = []
         for i in range(2):
             end_stream(); ok = launch(window="borderless", t=25); clear_logs(); t = time.time(); cut("I"); time.sleep(sec); cut("D"); took = round(time.time() - t, 1); time.sleep(8); c = "buffer is inaccessible" in crashes(); back = in_stream() and wait_stream(10); r.append((took, "crash" if c else "video back" if back else (texts(None)[-4:]))) if ok else r.append("launch failed"); shot(f"outage-{sec}-{i}")
@@ -115,13 +115,30 @@ def lifecycle():
 
 
 def minimise():
-    """Minimise a windowed stream for 4 s, then bring it back from the taskbar entry."""
+    """Hide the stream (Minimise or Home), then come back. It should reconnect by itself, with the PC told to stop in between."""
+    open_again = lambda t: sh(f"am task focus {t}") + sh(f"am start -n {PKG}/com.limelight.Game")
+    for how in ("minimise", "home"):
+        r = []
+        for i in range(10):
+            end_stream(); ok = launch(window="windowed" if i % 2 else "borderless", t=30); t = tid(); before = stream_mode()
+            if how == "minimise":
+                if not i % 2: k = Keyboard(); time.sleep(2); k.short("F"); time.sleep(12); k.close(); wait_stream(15)
+                n = find("^Minimize Artemis Desktop$"); n and tap(n[0])
+            else: sh("input keyevent 3")
+            time.sleep(5); hidden = not in_stream(); kept = bool(tid()); shot(f"{how}-{i}-hidden"); open_again(t); back = wait_stream(25); shot(f"{how}-{i}-back"); r.append((ok, hidden, kept, back, before, stream_mode()))
+        rec(f"life.{how}", "PASS" if all(x[3] for x in r) and all(x[1] for x in r) else "FAIL", "hidden, then video again within 25 s", f"(launched, hidden, window kept, video back, size before, size after)={r}")
     r = []
-    for i in range(3):
-        end_stream(); launch(window="windowed", t=30); n = [x for x in find("^Minimize Artemis Desktop$")]; time.sleep(0.5); t = tid()
-        if n: tap(n[-1])
-        time.sleep(4); ended = not tid(); shot(f"minimise-{i}"); sh(f"am start -n {PKG}/com.limelight.Game" if ended else f"am task focus {t} || am start -n {PKG}/com.limelight.Game"); time.sleep(2); r.append((bool(n), ended, wait_stream(12)))
-    rec("life.minimise", "PASS" if all(x[2] for x in r) else "FAIL", "stream is still there after minimise and restore", f"(button found, stream closed itself, video after restore)={r}")
+    for i in range(3):  # hide while still connecting
+        end_stream(); time.sleep(8); clear_logs(); launch_link(window="windowed", t=0); t0 = time.time()
+        while "Starting RTSP handshake" not in sh("logcat -d -s moonlight-common-c") and time.time() - t0 < 20: time.sleep(0.05)
+        t = tid(); sh("input keyevent 3"); time.sleep(6); open_again(t); r.append(wait_stream(30))
+    check("life.hide_while_connecting", all(r), "reconnects on return", r)
+    r = []
+    for i in range(3):  # launch another app from the library while one stream is hidden
+        end_stream(); launch(app="Desktop", window="windowed", t=30); sh("input keyevent 3"); time.sleep(4); clear_logs(); A.do("clearlog"); launch_link(app="Virtual Desktop", window="windowed", t=0); v = wait_stream(35); r.append((v, last_launch() and last_launch().get("appid"), app_id("Virtual Desktop"))); shot(f"hidden-then-other-{i}")
+    check("life.other_app_while_hidden", all(x[0] and str(x[1]) == str(x[2]) for x in r), "the new app's stream opens", r)
+    end_stream(); launch(window="windowed", t=30); t = tid(); sh("input keyevent 3"); time.sleep(3); subprocess.run(f"sudo iptables -I OUTPUT -d {HOST_A} -j DROP", shell=True); open_again(t); time.sleep(25); msg = texts(None)[:8]; shot("return-host-off"); subprocess.run(f"sudo iptables -D OUTPUT -d {HOST_A} -j DROP", shell=True)
+    check("life.host_off_on_return", "FATAL" not in crashes() and (bool(find("rror|onnect|ffline|tarting")) or not in_stream()), "says what is wrong, no crash", msg); crash_check("life")
 
 
 def monkey():

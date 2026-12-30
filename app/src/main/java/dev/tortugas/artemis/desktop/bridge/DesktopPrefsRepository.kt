@@ -22,11 +22,12 @@ class DesktopPrefsRepository(private val appContext: Context) {
     private val store: SharedPreferences =
         appContext.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
 
-    private val _preferences = MutableStateFlow(loadInitial())
-    val preferences: StateFlow<DesktopPreferences> = _preferences.asStateFlow()
-
+    // Must come before _preferences: loadInitial() reports a damaged file here
     private val _lastLoadError = MutableStateFlow<String?>(null)
     val lastLoadError: StateFlow<String?> = _lastLoadError.asStateFlow()
+
+    private val _preferences = MutableStateFlow(loadInitial())
+    val preferences: StateFlow<DesktopPreferences> = _preferences.asStateFlow()
 
     val current: DesktopPreferences
         get() = _preferences.value
@@ -45,11 +46,15 @@ class DesktopPrefsRepository(private val appContext: Context) {
                 decoded.value
             }
             is DesktopResult.Failure -> {
-                _lastLoadError.value = decoded.error.userMessage
-                DesktopPreferences.snapdragonDefaults()
+                // Keep the damaged text for diagnosis and start clean, so the next start is normal
+                store.edit { putString(KEY_DAMAGED_JSON, raw) }
+                _lastLoadError.value = "Your settings file was damaged, so settings were reset to defaults. Paired PCs are not affected."
+                DesktopPreferences.snapdragonDefaults().also { persist(it); syncToLegacyPrefs(appContext, it) }
             }
         }
     }
+
+    fun clearLoadError() { _lastLoadError.value = null }
 
     fun update(transform: (DesktopPreferences) -> DesktopPreferences): DesktopPreferences {
         val next = transform(_preferences.value).sanitized()
@@ -76,6 +81,7 @@ class DesktopPrefsRepository(private val appContext: Context) {
     companion object {
         private const val PREFS_FILE = "artemis_desktop_prefs"
         private const val KEY_JSON = "desktop_preferences_v1"
+        private const val KEY_DAMAGED_JSON = "desktop_preferences_v1_damaged"
 
         @Volatile
         private var instance: DesktopPrefsRepository? = null

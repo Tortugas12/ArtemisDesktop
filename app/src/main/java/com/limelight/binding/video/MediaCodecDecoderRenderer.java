@@ -134,6 +134,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int videoFormat;
     private Surface renderTarget;
     private volatile boolean stopping;
+    private final DecoderStallDetector stallDetector = new DecoderStallDetector();
     private CrashListener crashListener;
     private boolean reportedCrash;
     private int consecutiveCrashCount;
@@ -1207,8 +1208,6 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 double ewmaJitterNs            = periodNs * 0.1;
 
                 BufferInfo info = new BufferInfo();
-                long lastOutputNs = System.nanoTime();
-                boolean receivedAnyOutput = false;
                 while (!stopping) {
                     /* LATEST_ONLY_LOW_LATENCY */
                     if (!preferLowerDelays) {
@@ -1230,8 +1229,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                             if (__last >= 0) {
                                 long __nowNs = System.nanoTime();
-                                lastOutputNs = __nowNs;
-                                receivedAnyOutput = true;
+                                stallDetector.onOutput();
                                 if (android.os.Build.VERSION.SDK_INT >= 21) {
                                     releaseWithPolicy(__last, System.nanoTime());} else {
                                     releaseWithPolicy(__last, System.nanoTime());}
@@ -1264,8 +1262,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         }
 
                         if (outIndex >= 0) {
-                            lastOutputNs = System.nanoTime();
-                            receivedAnyOutput = true;
+                            stallDetector.onOutput();
                             // --- flags per gestire le statistiche in modo robusto ---
                             boolean statsUpdated = false;
                             boolean frameDropped = false;
@@ -1480,23 +1477,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         doCodecRecoveryIfRequired(CR_FLAG_RENDER_THREAD);
                     }
 
-                    /* WATCHDOG_C2_SLEEP */
-                    if (!stopping && receivedAnyOutput) {
-                        try {
-                            final long __nowNs = System.nanoTime();
-                            if (__nowNs - lastOutputNs > 1_200_000_000L) { // ~1.2s without output → likely C2 sleep
-                                LimeLog.warning("Decoder watchdog: no output >1.2s, flushing codec to recover...");
-                                try {
-                                    videoDecoder.flush();
-                                } catch (Throwable ignored) {}
-                                try {
-                                    android.os.Bundle __poke = new android.os.Bundle();
-                                    __poke.putInt("priority", 0);
-                                    videoDecoder.setParameters(__poke);
-                                } catch (Throwable ignored) {}
-                                lastOutputNs = __nowNs;
-                            }
-                        } catch (Throwable ignored) {}
+                    // The codec can go to sleep and stop returning frames. Never flush it from here: the
+                    // input thread may be holding an input buffer that a flush would invalidate.
+                    // Ask for a flush instead, which happens once every decoder thread has paused.
+                    if (!stopping && stallDetector.checkStalled(System.nanoTime())
+                            && codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_FLUSH)) {
+                        LimeLog.warning("Decoder watchdog: frames going in but none coming out, requesting a flush");
                     }
                 }
             }
@@ -1690,6 +1676,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             videoDecoder.queueInputBuffer(nextInputBufferIndex,
                     0, nextInputBuffer.position(),
                     timestampUs, codecFlags);
+
+            if ((codecFlags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                stallDetector.onInput(System.nanoTime());
+            }
 
             // Track enqueue time for this PTS
             try { enqueueNsByPtsUs.put(timestampUs, System.nanoTime()); } catch (Throwable ignored) {}
@@ -2438,4 +2428,4 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         return n.startsWith("c2.mtk") || n.startsWith("omx.mtk");
     }
 
-}
+}

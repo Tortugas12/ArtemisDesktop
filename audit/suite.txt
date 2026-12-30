@@ -1,1 +1,8 @@
-hosts
+stress_stall
+stress_net
+stress_launch
+stress_cancel
+stress_resize
+stress_life
+session
+rig

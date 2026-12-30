@@ -58,6 +58,7 @@ class DesktopMainActivity : ComponentActivity() {
             val libraryState by computerBridge.state.collectAsState()
             val devicesState by deviceMonitor.state.collectAsState()
             val prefs by prefsRepo.preferences.collectAsState()
+            val settingsNotice by prefsRepo.lastLoadError.collectAsState()
             var searchQuery by remember { mutableStateOf("") }
 
             ArtemisDesktopTheme {
@@ -65,7 +66,7 @@ class DesktopMainActivity : ComponentActivity() {
                     closeTopModal()
                 }
                 LibraryScreen(
-                    libraryState = libraryState,
+                    libraryState = settingsNotice?.let { libraryState.copy(error = DesktopError.UserActionable(it)) } ?: libraryState,
                     devicesState = devicesState,
                     prefs = prefs,
                     searchQuery = searchQuery,
@@ -89,7 +90,7 @@ class DesktopMainActivity : ComponentActivity() {
                         }
                     },
                     onCycleAppMode = { app -> prefsRepo.update { it.cycleAppModeOverride(app) } },
-                    onDismissError = { computerBridge.clearError() }
+                    onDismissError = { prefsRepo.clearLoadError(); computerBridge.clearError() }
                 )
 
                 if (showAddHostModal) {

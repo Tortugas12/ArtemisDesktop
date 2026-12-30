@@ -51,6 +51,7 @@ object DesktopLaunchContract {
         }
         val queryRaw = if (qIdx >= 0) remainder.substring(qIdx + 1) else ""
         val params = parseQuery(queryRaw)
+            ?: return DesktopResult.Failure(DesktopError.UserActionable("Launch link is not valid. Check the text after the '%' signs."))
 
         val host = params["host"]?.trim().orEmpty()
         if (host.isBlank()) {
@@ -160,14 +161,15 @@ object DesktopLaunchContract {
         return if (parsed in min..max) parsed else null
     }
 
-    private fun parseQuery(query: String): Map<String, String> {
+    /** Null when the link contains a broken %-escape. */
+    private fun parseQuery(query: String): Map<String, String>? {
         if (query.isBlank()) return emptyMap()
         val result = linkedMapOf<String, String>()
         for (part in query.split('&')) {
             if (part.isEmpty()) continue
             val eq = part.indexOf('=')
-            val key = decode(if (eq >= 0) part.substring(0, eq) else part)
-            val value = if (eq >= 0) decode(part.substring(eq + 1)) else ""
+            val key = decode(if (eq >= 0) part.substring(0, eq) else part) ?: return null
+            val value = if (eq >= 0) decode(part.substring(eq + 1)) ?: return null else ""
             if (key.isNotEmpty()) {
                 result[key] = value
             }
@@ -175,8 +177,11 @@ object DesktopLaunchContract {
         return result
     }
 
-    private fun decode(raw: String): String =
+    private fun decode(raw: String): String? = try {
         URLDecoder.decode(raw, StandardCharsets.UTF_8.name())
+    } catch (malformed: IllegalArgumentException) {
+        null
+    }
 
     private fun encode(raw: String): String =
         URLEncoder.encode(raw, StandardCharsets.UTF_8.name()).replace("+", "%20")
