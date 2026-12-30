@@ -24,9 +24,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
 import dev.tortugas.artemis.desktop.domain.AppEntry
+import dev.tortugas.artemis.desktop.domain.DevicePillStyle
 import dev.tortugas.artemis.desktop.domain.HostSummary
 import dev.tortugas.artemis.desktop.ui.components.DesktopIcons
 import dev.tortugas.artemis.desktop.ui.components.DeviceStatusPills
@@ -35,7 +39,7 @@ import dev.tortugas.artemis.desktop.ui.theme.nocturneGlass
 
 @Composable
 fun LibraryTopToolbar(
-    searchQuery: String, searchFocusRequester: FocusRequester, devicesState: ConnectedDevicesState,
+    searchQuery: String, searchFocusRequester: FocusRequester, devicesState: ConnectedDevicesState, pillStyle: DevicePillStyle,
     onSearchChange: (String) -> Unit, onRefresh: () -> Unit
 ) {
     Row(
@@ -46,18 +50,18 @@ fun LibraryTopToolbar(
             modifier = Modifier.weight(1f).nocturneGlass(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(DesktopIcons.Search, contentDescription = "Search", tint = NocturneColors.TextMuted, modifier = Modifier.size(18.dp))
+            Icon(DesktopIcons.Search, contentDescription = null, tint = NocturneColors.TextMuted, modifier = Modifier.size(18.dp))
             Box(modifier = Modifier.weight(1f)) {
-                if (searchQuery.isEmpty()) Text("Search apps or games (Ctrl+F)", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextMuted)
+                if (searchQuery.isEmpty()) Text("Search apps or games (Ctrl+F)", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
                     value = searchQuery, onValueChange = onSearchChange, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = NocturneColors.TextPrimary),
                     cursorBrush = SolidColor(NocturneColors.AccentDesktop),
-                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester)
+                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester).semantics { contentDescription = "Search apps or games" }
                 )
             }
         }
-        DeviceStatusPills(devicesState)
+        DeviceStatusPills(devicesState, pillStyle)
         ToolbarIconButton(DesktopIcons.Refresh, "Refresh", onRefresh)
     }
 }

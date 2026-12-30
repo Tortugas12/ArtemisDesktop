@@ -48,7 +48,7 @@ object DisplayResolutionCalculator {
      */
     fun findDpiServerCommandId(commands: List<ServerCommandEntry>, dpiPercent: Int): Int? {
         if (dpiPercent <= 0) return null
-        val pattern = Regex("""(?i)(?:\bdpi\b[^0-9]*\b$dpiPercent%?(?:\b|$)|(?:^|\b)$dpiPercent%?\s*\bdpi\b)""")
+        val pattern = Regex("""(?i)(?:(?:\b|_)(?:set[ _-]?)?dpi(?![a-z])[^0-9]*$dpiPercent%?(?![0-9])|(?:^|\b)$dpiPercent%?\s*\bdpi\b)""")
         val match = commands.firstOrNull { pattern.containsMatchIn(it.name.trim()) } ?: return null
         return match.id.toIntOrNull()
     }
@@ -92,8 +92,7 @@ object DisplayResolutionCalculator {
 
         // Gaming Mode and Vibepollo Native DPI always stream 1:1 unscaled pixels
         if (inputMode != InputMode.DESKTOP_ABSOLUTE || scalingStrategy == DesktopScalingStrategy.VIBEPOLLO_NATIVE_DPI) {
-            val outW = evenFloor(baseW).coerceIn(MIN_WIDTH, MAX_WIDTH)
-            val outH = evenFloor(baseH).coerceIn(MIN_HEIGHT, MAX_HEIGHT)
+            val (outW, outH) = evenWithinLimits(baseW, baseH)
             return ComputedStreamResolution(
                 width = outW,
                 height = outH,
@@ -120,9 +119,10 @@ object DisplayResolutionCalculator {
             factor -= 1
         }
 
+        val (width, height) = evenWithinLimits(baseW, baseH)
         return ComputedStreamResolution(
-            width = evenFloor(baseW).coerceIn(MIN_WIDTH, MAX_WIDTH),
-            height = evenFloor(baseH).coerceIn(MIN_HEIGHT, MAX_HEIGHT),
+            width = width,
+            height = height,
             appliedStrategy = DesktopScalingStrategy.INTEGER_SCALING,
             appliedIntegerScale = 1,
             aspectRatio = aspectRatio
@@ -178,6 +178,14 @@ object DisplayResolutionCalculator {
             }
         }
         return width to tierHeight
+    }
+
+    /** Grows both sides together when one is below the minimum, so the picture keeps its shape. */
+    private fun evenWithinLimits(w: Int, h: Int): Pair<Int, Int> {
+        val up = maxOf(1.0, MIN_WIDTH.toDouble() / w, MIN_HEIGHT.toDouble() / h)
+        val outW = if (up > 1.0) (w * up / 2).roundToInt() * 2 else evenFloor(w)
+        val outH = if (up > 1.0) (h * up / 2).roundToInt() * 2 else evenFloor(h)
+        return outW.coerceIn(MIN_WIDTH, MAX_WIDTH) to outH.coerceIn(MIN_HEIGHT, MAX_HEIGHT)
     }
 
     private fun evenFloor(value: Int): Int = value and 1.inv()

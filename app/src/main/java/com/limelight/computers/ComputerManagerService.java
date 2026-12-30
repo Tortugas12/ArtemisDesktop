@@ -6,6 +6,7 @@ import java.io.StringReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -263,6 +264,29 @@ public class ComputerManagerService extends Service {
 
         public void removeComputer(ComputerDetails computer) {
             ComputerManagerService.this.removeComputer(computer);
+        }
+
+        /** Saves right away, so a new pairing survives the app being closed. Blocking. */
+        public void saveComputer(ComputerDetails computer) {
+            if (!getLocalDatabaseReference()) {
+                return;
+            }
+            try {
+                dbManager.updateComputer(computer);
+            } finally {
+                releaseLocalDatabaseReference();
+            }
+        }
+
+        /** Finds an added PC by UUID, name or any of its addresses, without using the network. */
+        public ComputerDetails findComputer(String identifier) {
+            synchronized (pollingTuples) {
+                List<ComputerDetails> computers = new ArrayList<>();
+                for (PollingTuple tuple : pollingTuples) {
+                    computers.add(tuple.computer);
+                }
+                return ComputerDetails.find(computers, identifier);
+            }
         }
 
         public void stopPolling() {

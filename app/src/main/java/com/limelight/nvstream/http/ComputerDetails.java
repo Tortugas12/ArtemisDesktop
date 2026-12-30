@@ -99,6 +99,39 @@ public class ComputerDetails {
         update(details);
     }
 
+    /**
+     * The PC with this UUID, name or address. An address without a port means the default port. The address in use
+     * counts before saved ones, which may be out of date. Null if several PCs were saved with it: only asking
+     * the address tells which one answers there now.
+     */
+    public static ComputerDetails find(Iterable<ComputerDetails> computers, String identifier) {
+        for (ComputerDetails computer : computers) {
+            if (identifier.equalsIgnoreCase(computer.uuid)) return computer;
+        }
+        for (ComputerDetails computer : computers) {
+            if (identifier.equalsIgnoreCase(computer.name)) return computer;
+        }
+        for (ComputerDetails computer : computers) {
+            if (computer.state == State.ONLINE && isAt(computer.activeAddress, identifier)) return computer;
+        }
+        ComputerDetails match = null;
+        for (ComputerDetails computer : computers) {
+            for (AddressTuple tuple : new AddressTuple[] {computer.activeAddress, computer.localAddress,
+                    computer.manualAddress, computer.remoteAddress, computer.ipv6Address}) {
+                if (!isAt(tuple, identifier) || match == computer) continue;
+                if (match != null) return null;
+                match = computer;
+            }
+        }
+        return match;
+    }
+
+    private static boolean isAt(AddressTuple tuple, String identifier) {
+        if (tuple == null) return false;
+        return identifier.equalsIgnoreCase(tuple.toString())
+                || (tuple.port == NvHTTP.DEFAULT_HTTP_PORT && identifier.equalsIgnoreCase(tuple.address));
+    }
+
     public int guessExternalPort() {
         if (externalPort != 0) {
             return externalPort;

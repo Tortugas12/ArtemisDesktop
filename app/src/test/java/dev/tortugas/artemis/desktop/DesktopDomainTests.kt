@@ -828,4 +828,12 @@ class DesktopDomainTests {
         assertEquals(0, withWinInvalid.activeNativeDpiPercent(WindowMode.WINDOWED))
         assertEquals(150, withWinInvalid.activeNativeDpiPercent(WindowMode.EXCLUSIVE_FULLSCREEN))
     }
+
+    @Test
+    fun `links with broken percent escapes are rejected, not thrown`() {
+        for (q in listOf("host=%", "host=a&app=%zz", "host=a&app=b&%=1", "host=%4&app=b")) {
+            val result = DesktopLaunchContract.parseLaunchUri("artemisdesktop://launch?$q")
+            assertTrue(q, result is DesktopResult.Failure)
+        }
+    }
 }

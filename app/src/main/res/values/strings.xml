@@ -743,4 +743,9 @@
 
     <string name="title_checkbox_full_screen">Enable Full Screen</string>
     <string name="summary_checkbox_full_screen">Hide system bars with immersive mode</string>
+
+    <string name="desktop_metered_reduced">Metered network: stream quality is reduced to %1$d Mbps. You can change this in Settings.</string>
+    <string name="desktop_link_prompt_title">Start a stream?</string>
+    <string name="desktop_link_prompt_message">A link wants to open “%1$s” on “%2$s”.</string>
+    <string name="desktop_link_prompt_launch">Launch</string>
 </resources>

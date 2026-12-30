@@ -12,7 +12,7 @@ For full setup, testing, and troubleshooting steps, see **[Trackpad, Input Modes
 | **Laptop Trackpad** | Native Android 17 captured relative movement + isolated two-finger scroll (honors Natural Scroll) | Relative delta tracking (`AXIS_RELATIVE_X`/`Y`) + isolated two-finger scroll |
 | **External Mouse** | Captured relative pointer + high-res scroll wheel + Back/Forward side buttons (X1/X2) | Raw relative movement + high-res scroll wheel + Back/Forward side buttons (X1/X2) |
 | **Meta / Win Key** | **Fullscreen or Pointer Captured:** sent to host (`Win`, `Win+D`, `Win+E`, `Win+Shift+S`). **Windowed + Pointer Released:** opens Googlebook OS launcher. | **Completely locked out** (both solo Meta and Meta+key combos are swallowed—neither Googlebook OS nor host menu opens). |
-| **Gamepad** | Fully active (always routed directly to host) | Fully active (always routed directly to host) |
+| **Gamepad** | Fully active (routed to host, except while the Command Island is open) | Fully active (routed to host, except while the Command Island is open) |
 
 ## Keyboard & Gamepad Shortcuts
 
@@ -26,4 +26,4 @@ Every keyboard chord automatically flushes held modifier keys (Ctrl, Alt, Shift,
 | `Ctrl + Alt + Shift + X` | Toggle **Command Island** (`Ctrl+Alt+Del`, Win key, Clipboard sync, Vibepollo Server Commands) — *shortcut-only, never auto-shows on hover* |
 | `Ctrl + Alt + Shift + S` | Toggle compact Snapdragon X Elite performance stats HUD |
 | `Ctrl + Alt + Shift + Q` | Disconnect active stream cleanly (leaves host app running) |
-| `Start + Select` *(Gamepad)* | Toggle **Command Island** |
+| `Start + Select` *(Gamepad)* | Toggle **Command Island**. Inside it: D-pad or stick to move, `A` to choose, `B` to close |

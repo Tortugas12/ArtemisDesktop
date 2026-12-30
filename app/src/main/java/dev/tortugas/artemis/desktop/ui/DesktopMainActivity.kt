@@ -22,10 +22,11 @@ import dev.tortugas.artemis.desktop.bridge.DesktopLogBuffer
 import dev.tortugas.artemis.desktop.bridge.DesktopPrefsRepository
 import dev.tortugas.artemis.desktop.bridge.DesktopSessionRegistry
 import dev.tortugas.artemis.desktop.bridge.HardwareDeviceMonitor
+import dev.tortugas.artemis.desktop.bridge.PendingLaunch
 import dev.tortugas.artemis.desktop.domain.DesktopError
-import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopResult
 import dev.tortugas.artemis.desktop.domain.HostSummary
+import dev.tortugas.artemis.desktop.ui.components.HostRailActions
 import dev.tortugas.artemis.desktop.ui.theme.ArtemisDesktopTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -40,11 +41,13 @@ class DesktopMainActivity : ComponentActivity() {
     private var showLogsModal by mutableStateOf(false)
     private var showAddHostModal by mutableStateOf(false)
     private var pairingHost by mutableStateOf<HostSummary?>(null)
+    private var removingHost by mutableStateOf<HostSummary?>(null)
     private var modalBusy by mutableStateOf(false)
     private var modalError by mutableStateOf<DesktopError?>(null)
     private val searchFocusRequester = FocusRequester()
     private var lastHostRefreshMs = 0L
     private var sessionObserverJob: Job? = null
+    private val pendingLaunch by lazy { PendingLaunch(lifecycleScope, computerBridge::isAwaitingAnswer) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,35 +55,49 @@ class DesktopMainActivity : ComponentActivity() {
         PreferenceManager.setDefaultValues(this, R.xml.preferences, false)
         prefsRepo = DesktopPrefsRepository.getInstance(this)
         deviceMonitor = HardwareDeviceMonitor(this)
-        computerBridge = ComputerServiceBridge(this, lifecycleScope)
+        computerBridge = ComputerServiceBridge(
+            this, lifecycleScope,
+            lastHostUuid = { prefsRepo.current.lastHostUuid },
+            onHostChosen = { uuid -> prefsRepo.update { it.copy(lastHostUuid = uuid) } }
+        )
 
         setContent {
             val libraryState by computerBridge.state.collectAsState()
             val devicesState by deviceMonitor.state.collectAsState()
             val prefs by prefsRepo.preferences.collectAsState()
+            val launchWaiting by pendingLaunch.waiting.collectAsState()
+            val settingsNotice by prefsRepo.lastLoadError.collectAsState()
             var searchQuery by remember { mutableStateOf("") }
 
             ArtemisDesktopTheme {
-                BackHandler(enabled = showSettingsModal || showDiagnosticsModal || showLogsModal || showAddHostModal || pairingHost != null) {
+                BackHandler(enabled = modalOpen) {
                     closeTopModal()
                 }
                 LibraryScreen(
-                    libraryState = libraryState,
+                    libraryState = settingsNotice?.let { libraryState.copy(error = DesktopError.UserActionable(it)) } ?: libraryState,
                     devicesState = devicesState,
                     prefs = prefs,
+                    launchWaiting = launchWaiting,
+                    modalOpen = modalOpen,
                     searchQuery = searchQuery,
                     searchFocusRequester = searchFocusRequester,
                     onSearchQueryChange = { searchQuery = it },
-                    onSelectHost = { computerBridge.selectHost(it.uuid) },
+                    hostActions = HostRailActions(
+                        onSelect = { computerBridge.selectHost(it.uuid) },
+                        onPair = { host -> modalError = null; pairingHost = host },
+                        onWake = { computerBridge.wakeHost(it.uuid) },
+                        onRemove = { removingHost = it }
+                    ),
                     onRefreshHost = { computerBridge.refreshApps(it.uuid) },
-                    onPairHost = { host -> modalError = null; pairingHost = host },
-                    onWakeHost = { computerBridge.wakeHost(it.uuid) },
                     onOpenAddHost = { modalError = null; showAddHostModal = true },
                     onOpenSettings = { showSettingsModal = true },
                     onOpenDiagnostics = { showDiagnosticsModal = true },
                     onOpenLogs = { showLogsModal = true },
                     onLaunchApp = { app, modeHint, winOverride, vdOverride ->
-                        computerBridge.launchApp(this, app, prefs, modeHint, winOverride, virtualDisplayOverride = vdOverride)
+                        pendingLaunch.launchWhenKnown(app.hostUuid) {
+                            val result = computerBridge.launchApp(this, app, prefs, modeHint, winOverride, virtualDisplayOverride = vdOverride)
+                            if (result is DesktopResult.Failure) computerBridge.showError(result.error)
+                        }
                     },
                     onQuitRunningApp = { computerBridge.quitRunningApp(it.uuid) },
                     onSaveAppDefaults = { app, inputMode, targetWindowMode, virtualDisplay ->
@@ -89,7 +106,7 @@ class DesktopMainActivity : ComponentActivity() {
                         }
                     },
                     onCycleAppMode = { app -> prefsRepo.update { it.cycleAppModeOverride(app) } },
-                    onDismissError = { computerBridge.clearError() }
+                    onDismissError = { prefsRepo.clearLoadError(); computerBridge.clearError() }
                 )
 
                 if (showAddHostModal) {
@@ -130,6 +147,18 @@ class DesktopMainActivity : ComponentActivity() {
                     )
                 }
 
+                removingHost?.let { host ->
+                    RemoveHostDialog(
+                        host = host,
+                        onRemove = {
+                            removingHost = null
+                            prefsRepo.update { it.withoutHost(host.uuid) }
+                            computerBridge.removeHost(host.uuid)
+                        },
+                        onDismiss = { removingHost = null }
+                    )
+                }
+
                 if (showDiagnosticsModal) {
                     val selectedHost = libraryState.hosts.firstOrNull { it.uuid == libraryState.selectedHostUuid }
                     DiagnosticsModal(selectedHost = selectedHost, prefs = prefs, devicesState = devicesState, onDismiss = { showDiagnosticsModal = false })
@@ -142,49 +171,10 @@ class DesktopMainActivity : ComponentActivity() {
                         prefs = prefs,
                         devices = devicesState,
                         onUpdatePrefs = { next -> prefsRepo.update { next } },
-                        onResetTabDefaults = { tab -> resetTabToDefaults(tab) },
+                        onResetTabDefaults = { tab -> prefsRepo.update { it.withTabDefaults(tab) } },
                         onDismiss = { showSettingsModal = false }
                     )
                 }
-            }
-        }
-    }
-
-    private fun resetTabToDefaults(tab: SettingsTab) {
-        val def = DesktopPreferences.snapdragonDefaults()
-        prefsRepo.update { cur ->
-            when (tab) {
-                SettingsTab.DISPLAY -> cur.copy(
-                    windowMode = def.windowMode, useVirtualDisplay = def.useVirtualDisplay,
-                    displayPreset = def.displayPreset, preferredRefreshRate = def.preferredRefreshRate,
-                    aspectRatio = def.aspectRatio,
-                    fullscreenScalingStrategy = def.fullscreenScalingStrategy,
-                    fullscreenIntegerScale = def.fullscreenIntegerScale,
-                    fullscreenNativeDpiPercent = def.fullscreenNativeDpiPercent,
-                    windowedScalingStrategy = def.windowedScalingStrategy,
-                    windowedIntegerScale = def.windowedIntegerScale,
-                    windowedNativeDpiPercent = def.windowedNativeDpiPercent,
-                    autoResizeOnWindowChange = def.autoResizeOnWindowChange
-                )
-                SettingsTab.INPUT -> cur.copy(
-                    defaultDesktopAppMode = def.defaultDesktopAppMode, defaultGameMode = def.defaultGameMode,
-                    trackpadSensitivity = def.trackpadSensitivity, naturalScroll = def.naturalScroll,
-                    cursorBehavior = def.cursorBehavior, clickToRecapturePointer = def.clickToRecapturePointer,
-                    captureSystemKeysInGaming = def.captureSystemKeysInGaming,
-                    gamepadRumbleEnabled = def.gamepadRumbleEnabled, multiControllerEnabled = def.multiControllerEnabled
-                )
-                SettingsTab.VIDEO -> cur.copy(
-                    videoCodec = def.videoCodec, qualcommUllDecoder = def.qualcommUllDecoder,
-                    hdr10BitEnabled = def.hdr10BitEnabled, bitrateMbps = def.bitrateMbps,
-                    audioConfig = def.audioConfig, muteWhenUnfocused = def.muteWhenUnfocused
-                )
-                SettingsTab.REMOTE -> cur.copy(
-                    clipboardSyncEnabled = def.clipboardSyncEnabled,
-                    showShortcutHintsOnStart = def.showShortcutHintsOnStart
-                )
-                SettingsTab.INTEGRATIONS -> cur.copy(
-                    returnToCallerOnExit = def.returnToCallerOnExit, autoWakeOnDeepLink = def.autoWakeOnDeepLink
-                )
             }
         }
     }
@@ -206,7 +196,6 @@ class DesktopMainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        computerBridge.resetConnectGuard()
         maybeRefreshSelectedHostState()
     }
 
@@ -227,6 +216,7 @@ class DesktopMainActivity : ComponentActivity() {
         sessionObserverJob?.cancel()
         sessionObserverJob = null
         deviceMonitor.stop()
+        pendingLaunch.cancel()
         computerBridge.stopAndUnbind()
     }
 
@@ -241,7 +231,7 @@ class DesktopMainActivity : ComponentActivity() {
             showSettingsModal = true; return true
         }
         if (event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_F) {
-            if (!showSettingsModal && !showDiagnosticsModal && !showLogsModal && !showAddHostModal && pairingHost == null) {
+            if (!modalOpen) {
                 try {
                     searchFocusRequester.requestFocus()
                 } catch (ex: IllegalStateException) {
@@ -270,11 +260,15 @@ class DesktopMainActivity : ComponentActivity() {
         computerBridge.selectHost(st.hosts[nextIdx].uuid)
     }
 
+    private val modalOpen: Boolean
+        get() = showSettingsModal || showDiagnosticsModal || showLogsModal || showAddHostModal || pairingHost != null || removingHost != null
+
     private fun closeTopModal(): Boolean = when {
         showLogsModal -> { showLogsModal = false; true }
         showDiagnosticsModal -> { showDiagnosticsModal = false; true }
         showSettingsModal -> { showSettingsModal = false; true }
         showAddHostModal && !modalBusy -> { showAddHostModal = false; true }
+        removingHost != null -> { removingHost = null; true }
         pairingHost != null -> { computerBridge.cancelPairing(); modalBusy = false; modalError = null; pairingHost = null; true }
         else -> false
     }

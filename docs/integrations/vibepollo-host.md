@@ -19,7 +19,7 @@ Because Artemis Desktop uses its own package ID (`dev.tortugas.artemis.desktop`)
 ### Step A: Add & Pair Your Host
 1. Open **Artemis Desktop** on your Googlebook.
 2. Wait 3–5 seconds for your host PC to appear automatically in the **left Host Rail**.
-   * *If it doesn't appear (e.g., over Tailscale or a VLAN):* Click **+ Add Host** in the left sidebar, type your PC's IP address (for example, `192.168.1.50` or `100.64.x.x`), and click **Add**.
+   * *If it doesn't appear (e.g., over Tailscale or a VLAN):* Click **+ Add Host** in the left sidebar, type your PC's IP address (for example, `192.168.1.50`, `100.64.x.x`, or with a port, `192.168.1.50:47989`), and click **Add**.
 3. Click your host in the Host Rail and click **Pair**.
 4. Artemis Desktop displays a **4-digit PIN** (and supports Vibepollo OTP pairing if configured).
 5. On your Windows PC, open the Vibepollo Web UI (usually `https://localhost:47990`), go to **PIN**, enter the 4-digit PIN, give the device a clear name (such as `Googlebook 14`), and click **Send**.
@@ -69,6 +69,8 @@ Artemis Desktop automatically caches your host's MAC address after discovery/pai
 
 | Symptom | Likely Cause | Fix |
 | :--- | :--- | :--- |
+| You want to remove a PC, or see an old one | — | Right-click or long-press the PC in the left sidebar, or use its **⋮** button, then choose **Remove PC**. |
+| Paired PCs ask to pair again on a new device | The pairing key is kept out of backups on purpose, so nobody can control your PC from a copy | Pair once on the new device. |
 | Host never appears in the left sidebar | mDNS blocked across subnets/Tailscale, or Vibepollo service stopped | Click **+ Add Host** and enter the host's LAN or Tailscale IP manually; verify Vibepollo is running in the Windows system tray. |
 | Stream connects, but mouse or keyboard does nothing | Missing Vibepollo client permissions | Open Vibepollo Web UI → **Clients** → enable **Mouse Input** and **Keyboard Input** for `Googlebook 14` → reconnect. |
 | **Quit Active Session** shows an error (`HTTP 403` or `HTTP 599`) | Client lacks cancel/quit permission, or another client owns the active session | Enable cancel/quit permission for `Googlebook 14` in Vibepollo Web UI, or quit the session from the device that originally launched it. |

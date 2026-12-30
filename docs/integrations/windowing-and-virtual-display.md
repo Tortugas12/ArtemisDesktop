@@ -35,7 +35,14 @@ Choose **Fit to Window** (zero black bars; matches your display or window shape)
 ### Step B: Switch Scaling or Aspect Ratio Mid-Session
 1. Press **`Ctrl + Alt + Shift + X`** (or gamepad `Start + Select`) to open the **Command Island**.
 2. In the expanded Quick Commands popover, use the **FS Scale** / **Win Scale** row (`Vibepollo DPI`, `1x`, `2x`, `3x`) and **Aspect** row (`Fit`, `16:9`, `16:10`, `4:3`, `21:9`, `32:9`).
-3. Changes save to the active window mode (Fullscreen or Windowed) and reconnect cleanly in ~1 second.
+3. Changes save to the active window mode (Fullscreen or Windowed) and reconnect.
+
+### Step C: Resize a Window
+* **Auto-adjust on** (*Settings → Display*): the stream reconnects at the new size once you stop dragging.
+* **Auto-adjust off:** a prompt offers **Resize Now** (reconnects at the new size) or **Save for Next Launch** (changes nothing now; the next windowed launch opens at this size). A saved size is forgotten when you change the preset, aspect ratio or windowed scaling.
+
+### Step D: Minimise and Come Back
+Minimising the window, or covering it by going Home, disconnects the stream. Bring the window back and it reconnects with the same mode and size. The app on the PC keeps running the whole time. If the PC was turned off meanwhile, a message offers **Reconnect** or **Close**.
 
 ---
 
@@ -53,4 +60,5 @@ Choose **Fit to Window** (zero black bars; matches your display or window shape)
 | :--- | :--- | :--- |
 | `2x` integer scale shows `1x` in a small window | Half of the window width/height would fall below `640×360` | By design—Artemis Desktop steps down (`3x → 2x → 1x`) to avoid blurry fractional ratios. Enlarge the window past `1280×720` or use **Vibepollo Native DPI**. |
 | Text looks tiny in `Vibepollo Native DPI (1:1)` mode | Host virtual display DPI is still at `100%` | Set your preferred Virtual Display scale in the **Vibepollo Web UI** (per-client settings) or trigger a `SetDpi` Server Command from the Command Island. |
+| Quality drops on a phone hotspot | **Reduce Quality on Metered Networks** is on, and Android marks the network as metered | Turn it off in *Settings → Video*. It is off unless you turn it on, and a message appears whenever it applies. |
 | Black bars appear around the stream | A locked Aspect Ratio (`16:9`, `21:9`, `4:3`, etc.) is active | Switch **Aspect Ratio** back to **Fit to Window** in *Settings → Display* or the Command Island (`Ctrl+Alt+Shift+X`). |

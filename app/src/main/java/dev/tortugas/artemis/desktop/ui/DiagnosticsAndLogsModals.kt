@@ -9,21 +9,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,8 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -44,13 +44,10 @@ import dev.tortugas.artemis.desktop.bridge.DesktopWindowController
 import dev.tortugas.artemis.desktop.bridge.SystemKeyCaptureHelper
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopScalingStrategy
+import dev.tortugas.artemis.desktop.domain.HostConnectionState
 import dev.tortugas.artemis.desktop.domain.HostSummary
-import dev.tortugas.artemis.desktop.ui.components.DesktopIcons
 import dev.tortugas.artemis.desktop.ui.theme.NocturneColors
 import dev.tortugas.artemis.desktop.ui.theme.nocturneGlass
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun DiagnosticsModal(
@@ -63,17 +60,15 @@ fun DiagnosticsModal(
     val displayProbe = remember { DesktopWindowController.detectBestDisplayMode(context) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            modifier = Modifier.width(640.dp).nocturneGlass(RoundedCornerShape(20.dp)).padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            ModalTitleBar("Session & System Diagnostics", onDismiss)
+        ModalCard(640.dp) {
+            ModalHeader("Session & System Diagnostics", onDismiss)
             DiagSection("Active Host") {
                 DiagRow("Host Name", selectedHost?.name ?: "None selected")
                 DiagRow("Address", selectedHost?.address?.ifBlank { "Pending" } ?: "—")
                 DiagRow("HTTPS Port", selectedHost?.httpsPort?.toString() ?: "—")
                 DiagRow("Status", when {
                     selectedHost == null -> "No host"
+                    selectedHost.connectionState == HostConnectionState.OFFLINE -> "Offline"
                     !selectedHost.pairState -> "Unpaired"
                     else -> "${selectedHost.connectionState.name} (Running ID: ${selectedHost.runningAppId})"
                 })
@@ -113,29 +108,27 @@ fun DiagnosticsModal(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LogsModal(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val entries by DesktopLogBuffer.entries.collectAsState()
     var copiedNotice by remember { mutableStateOf(false) }
-    val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val feed = rememberLogFeed()
+    val entries = feed.entries
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            modifier = Modifier.width(760.dp).height(520.dp).nocturneGlass(RoundedCornerShape(20.dp)).padding(22.dp),
+            modifier = Modifier.padding(12.dp).widthIn(max = 760.dp).fillMaxWidth().heightIn(max = 520.dp).nocturneGlass(RoundedCornerShape(20.dp)).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Artemis Desktop Logs (${entries.size})", style = MaterialTheme.typography.titleLarge, color = NocturneColors.TextPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ModalActionPill(if (copiedNotice) "Copied" else "Copy Logs", NocturneColors.AccentDesktop) {
+            ModalHeader("Artemis Desktop Logs (${entries.size})", onDismiss)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModalActionPill(if (copiedNotice) "Copied" else "Copy Logs", NocturneColors.AccentDesktop) {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("Artemis Desktop Logs", DesktopLogBuffer.formatAll()))
                         copiedNotice = true
                     }
-                    ModalActionPill("Clear", NocturneColors.AccentGaming) { DesktopLogBuffer.clear(); copiedNotice = false }
-                    Icon(DesktopIcons.Close, contentDescription = "Close", tint = NocturneColors.TextSecondary, modifier = Modifier.size(22.dp).clickable(onClick = onDismiss))
-                }
+                ModalActionPill("Clear", NocturneColors.AccentGaming) { feed.clear(); copiedNotice = false }
             }
 
             if (entries.isEmpty()) {
@@ -143,34 +136,9 @@ fun LogsModal(onDismiss: () -> Unit) {
                     Text("No log entries captured yet in this session.", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextMuted)
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .background(NocturneColors.CanvasInk).border(1.dp, NocturneColors.HairlineBorder, RoundedCornerShape(14.dp)).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(entries.asReversed()) { entry ->
-                        val badgeColor = when (entry.level) {
-                            "SEVERE" -> NocturneColors.Danger
-                            "WARNING" -> NocturneColors.AccentGaming
-                            else -> NocturneColors.AccentDesktop
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                            Text(fmt.format(Date(entry.timestampMs)), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = NocturneColors.TextMuted)
-                            Text(entry.level.take(4), style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold), color = badgeColor)
-                            Text(entry.message, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = NocturneColors.TextPrimary)
-                        }
-                    }
-                }
+                LogList(entries, feed.listState, Modifier.weight(1f).fillMaxWidth())
             }
         }
-    }
-}
-
-@Composable
-private fun ModalTitleBar(title: String, onDismiss: () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = NocturneColors.TextPrimary)
-        Icon(DesktopIcons.Close, contentDescription = "Close", tint = NocturneColors.TextSecondary, modifier = Modifier.size(22.dp).clickable(onClick = onDismiss))
     }
 }
 
@@ -189,9 +157,9 @@ private fun DiagSection(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun DiagRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextSecondary)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextSecondary, modifier = Modifier.weight(1f, fill = false))
         Spacer(modifier = Modifier.width(12.dp))
-        Text(value, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = NocturneColors.TextPrimary)
+        Text(value, modifier = Modifier.weight(1.4f, fill = false), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = NocturneColors.TextPrimary)
     }
 }
 

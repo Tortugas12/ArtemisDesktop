@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.DesktopWindowController
+import dev.tortugas.artemis.desktop.bridge.StreamLauncher
 import dev.tortugas.artemis.desktop.domain.AspectRatioMode
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DesktopScalingStrategy
@@ -35,8 +36,12 @@ fun DisplaySettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences)
         scalingStrategy = prefs.fullscreenScalingStrategy, integerScale = prefs.fullscreenIntegerScale,
         inputMode = InputMode.DESKTOP_ABSOLUTE, panelWidth = probe.width, panelHeight = probe.height
     )
+    // With auto-adjust on, the stream takes the size of the window it opens in
+    val windowSize = if (prefs.autoResizeOnWindowChange) StreamLauncher.newWindowSize(context, null) else null
+    val windowedPreset = if (windowSize != null && prefs.displayPreset == DisplayPreset.AUTO_MATCH_DISPLAY) DisplayPreset.MATCH_WINDOW_SIZE else prefs.displayPreset
     val windowedOut = DisplayResolutionCalculator.compute(
-        preset = prefs.displayPreset, aspectRatio = prefs.aspectRatio,
+        windowWidth = windowSize?.first, windowHeight = windowSize?.second,
+        preset = windowedPreset, aspectRatio = prefs.aspectRatio,
         scalingStrategy = prefs.windowedScalingStrategy, integerScale = prefs.windowedIntegerScale,
         inputMode = InputMode.DESKTOP_ABSOLUTE, panelWidth = probe.width, panelHeight = probe.height
     )
@@ -116,7 +121,7 @@ fun DisplaySettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences)
                 } else windowedOut.scaleBadge
                 Text("Effective Virtual Display Output", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
                 Text("Fullscreen Desktop: ${fullscreenOut.label} ($fsDpiNote • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentDesktop)
-                Text("Windowed Desktop: ${windowedOut.label} ($winDpiNote • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentDesktop)
+                Text("Windowed Desktop${if (windowSize != null) " (new window)" else ""}: about ${windowedOut.label} ($winDpiNote • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentDesktop)
                 Text("Gaming Mode: ${gamingOut.label} (1:1 preset • ${prefs.aspectRatio.shortLabel})", style = MaterialTheme.typography.bodySmall, color = NocturneColors.AccentGaming)
             }
         }

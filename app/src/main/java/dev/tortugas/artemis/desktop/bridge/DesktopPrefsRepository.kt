@@ -22,11 +22,12 @@ class DesktopPrefsRepository(private val appContext: Context) {
     private val store: SharedPreferences =
         appContext.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
 
-    private val _preferences = MutableStateFlow(loadInitial())
-    val preferences: StateFlow<DesktopPreferences> = _preferences.asStateFlow()
-
+    // Must come before _preferences: loadInitial() reports a damaged file here
     private val _lastLoadError = MutableStateFlow<String?>(null)
     val lastLoadError: StateFlow<String?> = _lastLoadError.asStateFlow()
+
+    private val _preferences = MutableStateFlow(loadInitial())
+    val preferences: StateFlow<DesktopPreferences> = _preferences.asStateFlow()
 
     val current: DesktopPreferences
         get() = _preferences.value
@@ -45,14 +46,18 @@ class DesktopPrefsRepository(private val appContext: Context) {
                 decoded.value
             }
             is DesktopResult.Failure -> {
-                _lastLoadError.value = decoded.error.userMessage
-                DesktopPreferences.snapdragonDefaults()
+                // Keep the damaged text for diagnosis and start clean, so the next start is normal
+                store.edit { putString(KEY_DAMAGED_JSON, raw) }
+                _lastLoadError.value = "Your settings file was damaged, so settings were reset to defaults. Paired PCs are not affected."
+                DesktopPreferences.snapdragonDefaults().also { persist(it); syncToLegacyPrefs(appContext, it) }
             }
         }
     }
 
+    fun clearLoadError() { _lastLoadError.value = null }
+
     fun update(transform: (DesktopPreferences) -> DesktopPreferences): DesktopPreferences {
-        val next = transform(_preferences.value).sanitized()
+        val next = transform(_preferences.value).droppingStaleWindow(_preferences.value).sanitized()
         _preferences.value = next
         persist(next)
         syncToLegacyPrefs(appContext, next)
@@ -76,6 +81,7 @@ class DesktopPrefsRepository(private val appContext: Context) {
     companion object {
         private const val PREFS_FILE = "artemis_desktop_prefs"
         private const val KEY_JSON = "desktop_preferences_v1"
+        private const val KEY_DAMAGED_JSON = "desktop_preferences_v1_damaged"
 
         @Volatile
         private var instance: DesktopPrefsRepository? = null
@@ -113,6 +119,7 @@ class DesktopPrefsRepository(private val appContext: Context) {
                 putString("list_resolution", computed.label)
                 putString("list_fps", targetFps.toString())
                 putInt("seekbar_bitrate_kbps", prefs.bitrateMbps * 1000)
+                putInt("seekbar_metered_bitrate_kbps", prefs.meteredBitrateMbps * 1000)
                 putString("video_format", videoFormat)
                 putBoolean("checkbox_ultra_low_latency", prefs.qualcommUllDecoder)
                 putBoolean("checkbox_enable_hdr", prefs.hdr10BitEnabled)
@@ -122,7 +129,8 @@ class DesktopPrefsRepository(private val appContext: Context) {
                 putBoolean("checkbox_full_screen", prefs.windowMode != WindowMode.WINDOWED)
                 putBoolean("checkbox_multi_controller", prefs.multiControllerEnabled)
                 putBoolean("checkbox_enable_rumble", prefs.gamepadRumbleEnabled)
-                putBoolean("checkbox_smart_clipboard_sync", prefs.clipboardSyncEnabled)
+                // ApolloClipboardBridge does the syncing; the older code would send everything a second time
+                putBoolean("checkbox_smart_clipboard_sync", false)
                 putBoolean("checkbox_smart_clipboard_sync_toast", false)
                 putBoolean("checkbox_show_onscreen_controls", false)
                 putBoolean("checkbox_enable_floating_button", false)

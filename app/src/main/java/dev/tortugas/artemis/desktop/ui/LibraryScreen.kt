@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
 import dev.tortugas.artemis.desktop.bridge.DesktopLibraryState
@@ -31,12 +33,15 @@ import dev.tortugas.artemis.desktop.domain.HostConnectionState
 import dev.tortugas.artemis.desktop.domain.HostSummary
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.LaunchModeHint
+import dev.tortugas.artemis.desktop.domain.LibraryLayoutPolicy
 import dev.tortugas.artemis.desktop.domain.WindowMode
 import dev.tortugas.artemis.desktop.ui.components.AmbientHeroBackdrop
 import dev.tortugas.artemis.desktop.ui.components.DesktopEmptyState
 import dev.tortugas.artemis.desktop.ui.components.DesktopErrorBanner
 import dev.tortugas.artemis.desktop.ui.components.FloatingHostRail
+import dev.tortugas.artemis.desktop.ui.components.FocusWhenActive
 import dev.tortugas.artemis.desktop.ui.components.GamepadGlyphBar
+import dev.tortugas.artemis.desktop.ui.components.HostRailActions
 import dev.tortugas.artemis.desktop.ui.components.LaunchInspectorPanel
 import dev.tortugas.artemis.desktop.ui.components.PosterAppCard
 
@@ -45,13 +50,13 @@ fun LibraryScreen(
     libraryState: DesktopLibraryState,
     devicesState: ConnectedDevicesState,
     prefs: DesktopPreferences,
+    launchWaiting: Boolean,
+    modalOpen: Boolean,
     searchQuery: String,
     searchFocusRequester: FocusRequester,
     onSearchQueryChange: (String) -> Unit,
-    onSelectHost: (HostSummary) -> Unit,
+    hostActions: HostRailActions,
     onRefreshHost: (HostSummary) -> Unit,
-    onPairHost: (HostSummary) -> Unit,
-    onWakeHost: (HostSummary) -> Unit,
     onOpenAddHost: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDiagnostics: () -> Unit,
@@ -64,10 +69,12 @@ fun LibraryScreen(
 ) {
     val selectedHost = libraryState.hosts.firstOrNull { it.uuid == libraryState.selectedHostUuid }
     val allApps = selectedHost?.let { libraryState.appsByHost[it.uuid] }.orEmpty()
-    val filteredApps = remember(allApps, searchQuery) {
-        if (searchQuery.isBlank()) allApps else allApps.filter { it.name.contains(searchQuery.trim(), ignoreCase = true) }
+    val keyedApps = remember(allApps) { AppEntry.listKeys(allApps).zip(allApps) }
+    val filteredApps = remember(keyedApps, searchQuery) {
+        if (searchQuery.isBlank()) keyedApps else keyedApps.filter { it.second.name.contains(searchQuery.trim(), ignoreCase = true) }
     }
     val gamepadActive = devicesState.activeSource == ActiveInputSource.GAMEPAD
+    val firstCard = remember { FocusRequester() }
     var railExpandedManual by remember { mutableStateOf(true) }
     var selectedAppKey by remember(selectedHost?.uuid) { mutableStateOf<String?>(null) }
 
@@ -75,27 +82,27 @@ fun LibraryScreen(
         app.isRunning || (selectedHost != null && selectedHost.runningAppId != 0 && app.appId == selectedHost.runningAppId)
     }
     val activeRunningApp = allApps.firstOrNull(isAppRunning)
-    val selectedApp = allApps.firstOrNull { "${it.hostUuid}:${it.appId}" == selectedAppKey }
-        ?: activeRunningApp
+    val selectedEntry = keyedApps.firstOrNull { it.first == selectedAppKey }
+        ?: keyedApps.firstOrNull { isAppRunning(it.second) }
         ?: filteredApps.firstOrNull()
-        ?: allApps.firstOrNull()
+        ?: keyedApps.firstOrNull()
+    val selectedApp = selectedEntry?.second
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val railExpanded = railExpandedManual && maxWidth >= 860.dp && !gamepadActive
-        val showInspector = maxWidth >= 960.dp
-        val gridColumns = when { maxWidth >= 1000.dp -> 3; maxWidth >= 680.dp -> 2; else -> 1 }
+        val layout = LibraryLayoutPolicy.compute(maxWidth.value.toInt(), railExpandedManual, gamepadActive)
+        val showInspector = layout.showInspector
         AmbientHeroBackdrop(modifier = Modifier.fillMaxSize())
 
         Row(modifier = Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             FloatingHostRail(
-                hosts = libraryState.hosts, selectedHostUuid = libraryState.selectedHostUuid, expanded = railExpanded,
-                onSelectHost = onSelectHost, onPairHost = onPairHost, onWakeHost = onWakeHost,
+                hosts = libraryState.hosts, selectedHostUuid = libraryState.selectedHostUuid, expanded = layout.railExpanded,
+                hostActions = hostActions,
                 onAddHost = onOpenAddHost, onToggleExpand = { railExpandedManual = !railExpandedManual },
                 onOpenSettings = onOpenSettings, onOpenDiagnostics = onOpenDiagnostics, onOpenLogs = onOpenLogs,
                 modifier = Modifier.fillMaxHeight()
             )
             Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                LibraryTopToolbar(searchQuery, searchFocusRequester, devicesState, onSearchQueryChange, { selectedHost?.let(onRefreshHost) })
+                LibraryTopToolbar(searchQuery, searchFocusRequester, devicesState, layout.devicePills, onSearchQueryChange, { selectedHost?.let(onRefreshHost) })
                 libraryState.error?.let { DesktopErrorBanner(it, { selectedHost?.let(onRefreshHost) }, onDismissError) }
                 if (!showInspector) {
                     LibraryHeroStrip(
@@ -108,24 +115,30 @@ fun LibraryScreen(
 
                 when {
                     selectedHost == null -> DesktopEmptyState("No Gaming PCs Found Yet", "Scanning LAN/Tailscale, or add your Vibepollo/Apollo host manually.", "Add Host", onOpenAddHost, Modifier.fillMaxWidth())
-                    !selectedHost.pairState -> DesktopEmptyState("${selectedHost.name} Needs Pairing", "Pair via PIN or Vibepollo/Apollo OTP to unlock your apps.", "Pair Now", { onPairHost(selectedHost) }, Modifier.fillMaxWidth())
-                    selectedHost.connectionState == HostConnectionState.OFFLINE -> DesktopEmptyState("${selectedHost.name} is Offline", "Wake the PC with Wake-on-LAN or check network connectivity.", "Send Wake-on-LAN", { onWakeHost(selectedHost) }, Modifier.fillMaxWidth())
+                    selectedHost.connectionState == HostConnectionState.OFFLINE -> DesktopEmptyState("${selectedHost.name} is Offline", "Wake the PC with Wake-on-LAN or check network connectivity.", "Send Wake-on-LAN", { hostActions.onWake(selectedHost) }, Modifier.fillMaxWidth())
+                    !selectedHost.pairState -> DesktopEmptyState("${selectedHost.name} Needs Pairing", "Pair via PIN or Vibepollo/Apollo OTP to unlock your apps.", "Pair Now", { hostActions.onPair(selectedHost) }, Modifier.fillMaxWidth())
+                    allApps.isEmpty() && (selectedHost.uuid in libraryState.loadingAppsFor || selectedHost.connectionState != HostConnectionState.ONLINE) ->
+                        DesktopEmptyState("Loading Apps…", "Asking ${selectedHost.name} for its apps.", "Refresh Apps", { onRefreshHost(selectedHost) }, Modifier.fillMaxWidth())
+                    allApps.isEmpty() -> DesktopEmptyState("No Apps Yet", "${selectedHost.name} has not sent any apps. Add some in Vibepollo/Apollo, then refresh.", "Refresh Apps", { onRefreshHost(selectedHost) }, Modifier.fillMaxWidth())
                     filteredApps.isEmpty() -> DesktopEmptyState("No Matching Apps", "Adjust search or refresh apps from ${selectedHost.name}.", "Refresh Apps", { onRefreshHost(selectedHost) }, Modifier.fillMaxWidth())
                     else -> {
+                        FocusWhenActive(active = gamepadActive && !modalOpen, key = selectedHost.uuid, requester = firstCard)
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(gridColumns),
+                            columns = GridCells.Fixed(layout.gridColumns),
                             contentPadding = PaddingValues(bottom = if (gamepadActive) 56.dp else 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             verticalArrangement = Arrangement.spacedBy(18.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            items(filteredApps, key = { "${it.hostUuid}:${it.appId}" }) { app ->
-                                val key = "${app.hostUuid}:${app.appId}"
+                            itemsIndexed(filteredApps, key = { _, entry -> entry.first }) { index, (key, app) ->
                                 PosterAppCard(
+                                    modifier = Modifier
+                                        .then(if (index == 0) Modifier.focusRequester(firstCard) else Modifier)
+                                        .onFocusChanged { if (it.isFocused && gamepadActive) selectedAppKey = key },
                                     app = app,
                                     resolvedMode = prefs.resolveInputMode(app),
                                     isRunning = isAppRunning(app),
-                                    isSelected = selectedApp != null && "${selectedApp.hostUuid}:${selectedApp.appId}" == key,
+                                    isSelected = selectedEntry?.first == key,
                                     gamepadActive = gamepadActive,
                                     onSelect = {
                                         if (showInspector) selectedAppKey = key
@@ -151,13 +164,14 @@ fun LibraryScreen(
                     selectedAppIsRunning = selectedApp?.let(isAppRunning) == true,
                     anyAppRunningOnHost = activeRunningApp != null,
                     isQuittingSession = libraryState.isQuittingSession,
+                    launchWaiting = launchWaiting,
                     onLaunch = { app, mode, windowMode, vd ->
                         val hint = if (mode == InputMode.DESKTOP_ABSOLUTE) LaunchModeHint.DESKTOP else LaunchModeHint.GAMING
                         onLaunchApp(app, hint, windowMode, vd)
                     },
                     onSaveAppDefaults = onSaveAppDefaults,
                     onQuitRunningApp = { selectedHost?.let(onQuitRunningApp) },
-                    modifier = Modifier.width(348.dp).fillMaxHeight()
+                    modifier = Modifier.width(LibraryLayoutPolicy.INSPECTOR.dp).fillMaxHeight()
                 )
             }
         }

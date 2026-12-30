@@ -18,11 +18,10 @@ class ApolloClipboardBridge(
 ) {
     private val syncInFlight = AtomicBoolean(false)
 
-    @Volatile
-    private var lastSyncedSha256: String? = null
-
-    @Volatile
-    private var lastSyncTimestampMs: Long = 0L
+    /** Call when a session starts. A reconnect keeps what was already sent, so the same text isn't sent again. */
+    fun onSessionStarted(isReconnect: Boolean) {
+        if (!isReconnect) lastSyncedSha256 = null
+    }
 
     fun onWindowFocusGained(
         httpConn: NvHTTP?,
@@ -32,10 +31,7 @@ class ApolloClipboardBridge(
         if (!enabled || httpConn == null || clipboardManager == null) return
         val localText = readLocalText() ?: return
         val hash = sha256(localText)
-        val elapsed = System.currentTimeMillis() - lastSyncTimestampMs
-        if (hash == lastSyncedSha256 && elapsed < ECHO_GUARD_MS) {
-            return
-        }
+        if (hash == lastSyncedSha256) return
         pushToHost(httpConn, localText, hash, onStatus)
     }
 
@@ -61,7 +57,6 @@ class ApolloClipboardBridge(
                     val hash = sha256(remoteText)
                     if (hash != lastSyncedSha256) {
                         lastSyncedSha256 = hash
-                        lastSyncTimestampMs = System.currentTimeMillis()
                         withContext(Dispatchers.Main) {
                             writeLocalText(remoteText)
                             onStatus("Synced clipboard from host")
@@ -70,7 +65,7 @@ class ApolloClipboardBridge(
                 }
             } catch (ex: Exception) {
                 withContext(Dispatchers.Main) {
-                    onStatus("Clipboard pull failed: ${ex.message ?: "host unavailable"}")
+                    onStatus("Clipboard pull failed: ${describeHostFailure(ex)}")
                 }
             } finally {
                 syncInFlight.set(false)
@@ -93,14 +88,13 @@ class ApolloClipboardBridge(
                 val ok = httpConn.sendClipboard(text)
                 if (ok) {
                     lastSyncedSha256 = hash
-                    lastSyncTimestampMs = System.currentTimeMillis()
                     withContext(Dispatchers.Main) {
                         onStatus("Clipboard sent to host")
                     }
                 }
             } catch (ex: Exception) {
                 withContext(Dispatchers.Main) {
-                    onStatus("Clipboard push failed: ${ex.message ?: "host error"}")
+                    onStatus("Clipboard push failed: ${describeHostFailure(ex)}")
                 }
             } finally {
                 syncInFlight.set(false)
@@ -132,7 +126,10 @@ class ApolloClipboardBridge(
     companion object {
         private const val CLIP_LABEL = "ArtemisDesktopClipboard"
         private const val REMOTE_MARKER = "dev.tortugas.artemis.desktop.REMOTE_CLIP"
-        private const val ECHO_GUARD_MS = 10_000L
+
+        // Shared by the session objects of one stream: a reconnect builds new ones
+        @Volatile
+        private var lastSyncedSha256: String? = null
 
         fun sha256(text: String): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))

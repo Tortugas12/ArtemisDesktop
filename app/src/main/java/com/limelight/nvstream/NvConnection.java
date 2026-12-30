@@ -12,6 +12,7 @@ import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
 import android.net.RouteInfo;
 import android.os.Build;
+import android.os.SystemClock;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -43,12 +44,16 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 
+import dev.tortugas.artemis.desktop.domain.StreamFailureText;
+
 public class NvConnection {
     // Context parameters
     private LimelightCryptoProvider cryptoProvider;
     private String uniqueId;
     private ConnectionContext context;
-    private static Semaphore connectionAllowed = new Semaphore(1);
+    private static final Semaphore connectionAllowed = new Semaphore(1);
+    private static final UnfinishedLaunch unfinishedLaunch = new UnfinishedLaunch();
+    private final ConnectionPermit permit = new ConnectionPermit(connectionAllowed);
     private final boolean isMonkey;
     private final Context appContext;
 
@@ -90,18 +95,27 @@ public class NvConnection {
     }
 
     public void stop() {
+        // If we never got as far as the native connection, cancelling is all that is needed. The
+        // native code is shared, so interrupting it here would hit somebody else's connection.
+        if (!permit.cancel()) {
+            return;
+        }
+
         // Interrupt any pending connection. This is thread-safe.
         MoonBridge.interruptConnection();
 
         // Moonlight-core is not thread-safe with respect to connection start and stop, so
         // we must not invoke that functionality in parallel.
         synchronized (MoonBridge.class) {
-            MoonBridge.stopConnection();
-            MoonBridge.cleanupBridge();
+            // The connection may have failed by itself while we waited
+            if (permit.isHeld()) {
+                MoonBridge.stopConnection();
+                MoonBridge.cleanupBridge();
+            }
         }
 
         // Now a pending connection can be processed
-        connectionAllowed.release();
+        permit.release();
     }
 
     private InetAddress resolveServerAddress() throws IOException {
@@ -400,16 +414,26 @@ public class NvConnection {
 
                 do {
                     boolean retry = false;
+                    if (permit.isCancelled()) {
+                        return;
+                    }
                     try {
+                        if (!waitForUnfinishedLaunch()) {
+                            return;
+                        }
                         if (!startApp()) {
                             retry = context.connListener.stageFailed(appName, 0, 0);
                             if (!retry) {
                                 return;
                             }
                         }
+                        else {
+                            unfinishedLaunch.onAccepted(context.serverAddress.address, SystemClock.elapsedRealtime());
+                        }
                         context.connListener.stageComplete(appName);
                     } catch (HostHttpResponseException e) {
                         e.printStackTrace();
+                        if (permit.isCancelled()) return;
                         context.connListener.displayMessage(e.getMessage());
                         retry = context.connListener.stageFailed(appName, 0, e.getErrorCode());
                         if (!retry) {
@@ -417,8 +441,10 @@ public class NvConnection {
                         }
                     } catch (XmlPullParserException | IOException e) {
                         e.printStackTrace();
-                        context.connListener.displayMessage(e.getMessage());
-                        retry = context.connListener.stageFailed(appName, MoonBridge.ML_PORT_FLAG_TCP_47984 | MoonBridge.ML_PORT_FLAG_TCP_47989, tryCount < 2 ? 0 : -408);
+                        if (permit.isCancelled()) return;
+                        // The final failure explains itself; the raw text can hold the request address and device ID
+                        int finalError = e instanceof XmlPullParserException ? StreamFailureText.ERROR_BAD_REPLY : StreamFailureText.ERROR_TIMEOUT;
+                        retry = context.connListener.stageFailed(appName, MoonBridge.ML_PORT_FLAG_TCP_47984 | MoonBridge.ML_PORT_FLAG_TCP_47989, tryCount < 2 ? 0 : finalError);
                         if (!retry) {
                             return;
                         }
@@ -445,7 +471,10 @@ public class NvConnection {
                 // Acquire the connection semaphore to ensure we only have one
                 // connection going at once.
                 try {
-                    connectionAllowed.acquire();
+                    if (!permit.acquire()) {
+                        LimeLog.info("Connection was cancelled before it started");
+                        return;
+                    }
                 } catch (InterruptedException e) {
                     context.connListener.displayMessage(e.getMessage());
                     context.connListener.stageFailed(appName, 0, 0);
@@ -455,6 +484,10 @@ public class NvConnection {
                 // Moonlight-core is not thread-safe with respect to connection start and stop, so
                 // we must not invoke that functionality in parallel.
                 synchronized (MoonBridge.class) {
+                    if (permit.isCancelled()) {
+                        permit.release();
+                        return;
+                    }
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,
@@ -473,12 +506,30 @@ public class NvConnection {
                         // LiStartConnection() failed, so the caller is not expected
                         // to stop the connection themselves. We need to release their
                         // semaphore count for them.
-                        connectionAllowed.release();
+                        permit.release();
                         return;
                     }
+                    unfinishedLaunch.onConnected();
                 }
             }
         }).start();
+    }
+
+    /** False if this connection was cancelled in the meantime. */
+    private boolean waitForUnfinishedLaunch() {
+        boolean logged = false;
+        while (!permit.isCancelled()) {
+            long remainingMs = unfinishedLaunch.remainingMs(context.serverAddress.address, SystemClock.elapsedRealtime());
+            if (remainingMs == 0) {
+                return true;
+            }
+            if (!logged) {
+                logged = true;
+                LimeLog.info("Waiting " + remainingMs + " ms for the PC to drop the previous launch");
+            }
+            SystemClock.sleep(Math.min(remainingMs, 100));
+        }
+        return false;
     }
 
     public void sendExecServerCmd(final int cmdId) {

@@ -79,6 +79,16 @@ data class AppEntry(
             "mstsc"
         )
 
+        /** One stable list key per app, even when a PC sends two apps with the same ID. */
+        fun listKeys(apps: List<AppEntry>): List<String> {
+            val seen = mutableMapOf<String, Int>()
+            return apps.map { app ->
+                val key = "${app.hostUuid}:${app.appId}"
+                val count = seen.merge(key, 1, Int::plus) ?: 1
+                if (count == 1) key else "$key#$count"
+            }
+        }
+
         fun isLikelyDesktopApp(title: String): Boolean {
             val normalized = title.trim().lowercase()
             return DESKTOP_KEYWORDS.any { keyword ->
@@ -90,11 +100,8 @@ data class AppEntry(
 
 data class SessionStatsSnapshot(
     val fps: Int = 0,
-    val bitrateMbps: Float = 0f,
     val decodeLatencyMs: Float = 0f,
-    val networkLatencyMs: Float = 0f,
-    val packetLossPercent: Float = 0f,
-    val codecLabel: String = "AV1",
+    val codecLabel: String = "",
     val resolutionLabel: String = ""
 )
 
