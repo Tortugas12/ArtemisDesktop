@@ -51,6 +51,7 @@ fun LaunchInspectorPanel(
     selectedAppIsRunning: Boolean,
     anyAppRunningOnHost: Boolean,
     isQuittingSession: Boolean = false,
+    launchWaiting: Boolean = false,
     onLaunch: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
     onSaveAppDefaults: (AppEntry, InputMode, WindowMode, Boolean) -> Unit,
     onQuitRunningApp: () -> Unit,
@@ -190,7 +191,7 @@ fun LaunchInspectorPanel(
         Spacer(modifier = Modifier.weight(1f))
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val primaryText = if (selectedAppIsRunning) "Resume ${selectedApp.name}" else "Launch ${selectedApp.name}"
+            val primaryText = if (launchWaiting) "Waiting for the PC…" else if (selectedAppIsRunning) "Resume ${selectedApp.name}" else "Launch ${selectedApp.name}"
             val ctaBrush = if (draftInput == InputMode.DESKTOP_ABSOLUTE) {
                 Brush.horizontalGradient(listOf(NocturneColors.AccentDesktop, NocturneColors.AccentDesktopBright))
             } else {

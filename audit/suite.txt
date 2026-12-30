@@ -1,4 +1,2 @@
-claims
-inputs
-stress_inputs
-stress_net
+session
+stress_churn

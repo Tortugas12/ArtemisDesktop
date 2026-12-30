@@ -50,6 +50,7 @@ fun LibraryScreen(
     libraryState: DesktopLibraryState,
     devicesState: ConnectedDevicesState,
     prefs: DesktopPreferences,
+    launchWaiting: Boolean,
     modalOpen: Boolean,
     searchQuery: String,
     searchFocusRequester: FocusRequester,
@@ -163,6 +164,7 @@ fun LibraryScreen(
                     selectedAppIsRunning = selectedApp?.let(isAppRunning) == true,
                     anyAppRunningOnHost = activeRunningApp != null,
                     isQuittingSession = libraryState.isQuittingSession,
+                    launchWaiting = launchWaiting,
                     onLaunch = { app, mode, windowMode, vd ->
                         val hint = if (mode == InputMode.DESKTOP_ABSOLUTE) LaunchModeHint.DESKTOP else LaunchModeHint.GAMING
                         onLaunchApp(app, hint, windowMode, vd)

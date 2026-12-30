@@ -52,8 +52,7 @@ class ComputerServiceBridge internal constructor(
     private var hostChosen = false
     private var lastLaunchMs: Long? = null // Stops a double click from launching twice
     private var binder: ComputerManagerService.ComputerManagerBinder? = null
-    private var readyJob: Job? = null
-    private var pairJob: Job? = null
+    private var readyJob: Job? = null; private var pairJob: Job? = null
     private var bound = false; private var polling = false
     private var pollingPausedForSession = false
 
@@ -113,6 +112,7 @@ class ComputerServiceBridge internal constructor(
         }
     }
 
+    fun isAwaitingAnswer(uuid: String) = binder == null || rawDetails[uuid]?.run { activeAddress == null && state == ComputerDetails.State.UNKNOWN } == true
     fun showError(error: DesktopError) { _state.value = _state.value.copy(error = error) }
     fun clearError() { _state.value = _state.value.copy(error = null) }
 

@@ -22,6 +22,7 @@ import dev.tortugas.artemis.desktop.bridge.DesktopLogBuffer
 import dev.tortugas.artemis.desktop.bridge.DesktopPrefsRepository
 import dev.tortugas.artemis.desktop.bridge.DesktopSessionRegistry
 import dev.tortugas.artemis.desktop.bridge.HardwareDeviceMonitor
+import dev.tortugas.artemis.desktop.bridge.PendingLaunch
 import dev.tortugas.artemis.desktop.domain.DesktopError
 import dev.tortugas.artemis.desktop.domain.DesktopResult
 import dev.tortugas.artemis.desktop.domain.HostSummary
@@ -46,6 +47,7 @@ class DesktopMainActivity : ComponentActivity() {
     private val searchFocusRequester = FocusRequester()
     private var lastHostRefreshMs = 0L
     private var sessionObserverJob: Job? = null
+    private val pendingLaunch by lazy { PendingLaunch(lifecycleScope, computerBridge::isAwaitingAnswer) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +65,7 @@ class DesktopMainActivity : ComponentActivity() {
             val libraryState by computerBridge.state.collectAsState()
             val devicesState by deviceMonitor.state.collectAsState()
             val prefs by prefsRepo.preferences.collectAsState()
+            val launchWaiting by pendingLaunch.waiting.collectAsState()
             val settingsNotice by prefsRepo.lastLoadError.collectAsState()
             var searchQuery by remember { mutableStateOf("") }
 
@@ -74,6 +77,7 @@ class DesktopMainActivity : ComponentActivity() {
                     libraryState = settingsNotice?.let { libraryState.copy(error = DesktopError.UserActionable(it)) } ?: libraryState,
                     devicesState = devicesState,
                     prefs = prefs,
+                    launchWaiting = launchWaiting,
                     modalOpen = modalOpen,
                     searchQuery = searchQuery,
                     searchFocusRequester = searchFocusRequester,
@@ -90,8 +94,10 @@ class DesktopMainActivity : ComponentActivity() {
                     onOpenDiagnostics = { showDiagnosticsModal = true },
                     onOpenLogs = { showLogsModal = true },
                     onLaunchApp = { app, modeHint, winOverride, vdOverride ->
-                        val result = computerBridge.launchApp(this, app, prefs, modeHint, winOverride, virtualDisplayOverride = vdOverride)
-                        if (result is DesktopResult.Failure) computerBridge.showError(result.error)
+                        pendingLaunch.launchWhenKnown(app.hostUuid) {
+                            val result = computerBridge.launchApp(this, app, prefs, modeHint, winOverride, virtualDisplayOverride = vdOverride)
+                            if (result is DesktopResult.Failure) computerBridge.showError(result.error)
+                        }
                     },
                     onQuitRunningApp = { computerBridge.quitRunningApp(it.uuid) },
                     onSaveAppDefaults = { app, inputMode, targetWindowMode, virtualDisplay ->
@@ -210,6 +216,7 @@ class DesktopMainActivity : ComponentActivity() {
         sessionObserverJob?.cancel()
         sessionObserverJob = null
         deviceMonitor.stop()
+        pendingLaunch.cancel()
         computerBridge.stopAndUnbind()
     }
 

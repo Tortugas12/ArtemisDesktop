@@ -105,6 +105,16 @@ def main():
         check("library.lists_pc_during_stream", up and bool(find("^Audit A$")) and not find("No Gaming PCs"), "PC and apps are shown", dict(stream=up, texts=t[:20])); end_stream()
     case(library_during_stream)
 
+    def launch_while_checking():
+        """Coming back to the library, the PC has not answered yet. A launch pressed right then must wait, not fail."""
+        cut = lambda a: subprocess.run(f"sudo iptables -{a} OUTPUT -d {HOST_A} -j DROP", shell=True)
+        end_stream(); start(); wait("^Virtual Desktop$", 20); r = []
+        for i in range(3):
+            tap(find("^Virtual Desktop$")[0]); time.sleep(1); b = (find("^(Launch|Resume) Virtual Desktop$") or [None])[-1]
+            sh("input keyevent 3"); time.sleep(3); cut("I"); start(); b and tap(b); time.sleep(0.7); w = bool(find("Waiting for the PC")); shot(f"launch-while-checking-{i}"); cut("D"); r.append((bool(b), w, wait_stream(45))); end_stream(); start(); wait("^Virtual Desktop$", 20)
+        check("launch.waits_for_pc_check", all(x[0] and x[2] for x in r) and any(x[1] for x in r), "the launch waits for the PC, then the stream starts", f"(button found, showed waiting, video)={r}")
+    case(launch_while_checking)
+
     def remove_pc_mid_session():
         end_stream(); start(); time.sleep(2); launch(window="windowed"); start(); time.sleep(2); click("Options for Audit A"); time.sleep(0.8); click("^Remove PC$"); time.sleep(0.8); click("^Remove$"); time.sleep(3); shot("removed-mid-session")
         check("session.remove_pc_mid_stream", "FATAL" not in crashes() and bool(pid()), "no crash when the streaming PC is removed", texts()[:12]); end_stream()
