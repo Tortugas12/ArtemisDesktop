@@ -63,7 +63,7 @@ def fullscreen_launch():
             r = []
             for i in range(8):
                 if cold or i == 0: end_stream(); time.sleep(11)
-                else: Keyboard().short("Q"); time.sleep(4); A.set(currentgame=0); A.do("clearlog")
+                else: k = Keyboard(); time.sleep(2); k.short("Q"); time.sleep(4); k.close(); A.set(currentgame=0); A.do("clearlog")
                 clear_logs(); ok = launch_once(window=win, t=20); q = [x["q"].get("mode") for x in A.reqs("launch", "resume")]; r.append((ok, q, bool(find("Connection Error"))))
             two = sum(len(x[1]) > 1 for x in r); err = sum(x[2] for x in r); check(f"launch.{win}_{'cold' if cold else 'warm'}", not two and not err, "one connection, no error", f"connected twice {two}/8, ended in an error {err}/8: {r}")
 

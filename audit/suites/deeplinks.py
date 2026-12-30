@@ -48,8 +48,8 @@ def main():
             check(f"deeplink.param.{name}", bool(r) and ok(r), exp, {k: r.get(k) for k in ("appid", "mode", "virtualDisplay")} if r else "no launch request")
         for w in ("windowed", "borderless", "fullscreen"):
             end_stream(); fire(L(f"app=1&window={w}")); wait_stream(30); shot(f"deeplink-window-{w}")
-            o = sh("dumpsys activity activities | grep -m1 -A12 'com.limelight.Game'"); m = re.search(r"mWindowingMode=(\w+)|mode=(\w+)", o)
-            mode = (m.group(1) or m.group(2)) if m else "?"
+            o = sh("dumpsys activity activities | grep -E '^ *\\* Task.*artemis.desktop.stream'"); m = re.search(r"mode=(\w+)", o)
+            mode = m.group(1) if m else "?" + o[:200]
             check(f"deeplink.window.{w}", ("freeform" in mode) == (w == "windowed"), w, mode)
     case(params)
 
@@ -64,15 +64,15 @@ def main():
 
     def unknown_targets():
         for name, uri in [("unknown_app", L("app=Nope")), ("unknown_host", "artemisdesktop://launch?host=192.168.77.99&app=1"), ("unknown_app_id", L("app=424242"))]:
-            end_stream(); clear_logs(); fire(uri); time.sleep(12); shot(f"deeplink-{name}")
+            end_stream(); clear_logs(); fire(uri); time.sleep(3); msg = re.findall(r"detect toast:\[(.*?)\]", sh("logcat -d -s uidumper")); time.sleep(9); shot(f"deeplink-{name}")
             r = last_launch()
-            check(f"deeplink.{name}", "FATAL" not in crashes() and not (r and r.get("appid") in ("0", "424242")), "clear error, nothing launched", dict(sent=r and r.get("appid"), ui=texts(None)[:12]))
+            check(f"deeplink.{name}", "FATAL" not in crashes() and not (r and r.get("appid") in ("0", "424242")), "clear error, nothing launched", dict(sent=r and r.get("appid"), toast=msg, ui=texts(None)[:12]))
     case(unknown_targets)
 
     def return_pkg():
         for pref in (True, False):
             end_stream(); set_prefs(returnToCallerOnExit=pref)
-            launch_link(extra="&returnPackage=com.android.settings", window="borderless"); kb = Keyboard(); kb.short("Q"); time.sleep(3); kb.close()
+            launch_link(extra="&returnPackage=com.android.settings", window="borderless"); kb = Keyboard(); time.sleep(2); kb.short("Q"); time.sleep(4); kb.close()
             top = top_activity(); shot(f"deeplink-return-{pref}")
             check(f"deeplink.return_to_caller.{pref}", ("com.android.settings" in top) == pref, f"settings focused={pref}", top)
     case(return_pkg)
