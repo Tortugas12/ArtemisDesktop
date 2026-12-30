@@ -22,11 +22,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import dev.tortugas.artemis.desktop.ui.theme.nocturneGlass
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun DiagnosticsModal(
@@ -119,7 +121,19 @@ fun DiagnosticsModal(
 @Composable
 fun LogsModal(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val entries by DesktopLogBuffer.entries.collectAsState()
+    val listState = rememberLazyListState()
+    var entries by remember { mutableStateOf(DesktopLogBuffer.snapshot().asReversed()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(LOG_REFRESH_MS)
+            val latest = DesktopLogBuffer.snapshot().asReversed()
+            if (latest.firstOrNull()?.id == entries.firstOrNull()?.id) continue
+            // At the top, keep showing the newest lines; further down, stay on the line being read
+            val following = !listState.canScrollBackward
+            entries = latest
+            if (following) listState.requestScrollToItem(0)
+        }
+    }
     var copiedNotice by remember { mutableStateOf(false) }
     val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
@@ -135,7 +149,7 @@ fun LogsModal(onDismiss: () -> Unit) {
                         cm?.setPrimaryClip(ClipData.newPlainText("Artemis Desktop Logs", DesktopLogBuffer.formatAll()))
                         copiedNotice = true
                     }
-                ModalActionPill("Clear", NocturneColors.AccentGaming) { DesktopLogBuffer.clear(); copiedNotice = false }
+                ModalActionPill("Clear", NocturneColors.AccentGaming) { DesktopLogBuffer.clear(); entries = emptyList(); copiedNotice = false }
             }
 
             if (entries.isEmpty()) {
@@ -144,11 +158,12 @@ fun LogsModal(onDismiss: () -> Unit) {
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp))
                         .background(NocturneColors.CanvasInk).border(1.dp, NocturneColors.HairlineBorder, RoundedCornerShape(14.dp)).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(entries.asReversed()) { entry ->
+                    items(entries, key = { it.id }) { entry ->
                         val badgeColor = when (entry.level) {
                             "SEVERE" -> NocturneColors.Danger
                             "WARNING" -> NocturneColors.AccentGaming
@@ -165,6 +180,8 @@ fun LogsModal(onDismiss: () -> Unit) {
         }
     }
 }
+
+private const val LOG_REFRESH_MS = 1000L
 
 @Composable
 private fun DiagSection(title: String, content: @Composable () -> Unit) {

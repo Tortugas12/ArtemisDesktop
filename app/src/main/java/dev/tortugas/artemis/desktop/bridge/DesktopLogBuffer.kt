@@ -1,9 +1,6 @@
 package dev.tortugas.artemis.desktop.bridge
 
 import com.limelight.LimeLog
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
@@ -16,7 +13,8 @@ import java.util.logging.Logger
 data class DesktopLogEntry(
     val timestampMs: Long,
     val level: String,
-    val message: String
+    val message: String,
+    val id: Long = 0L
 )
 
 object DesktopLogBuffer {
@@ -24,8 +22,10 @@ object DesktopLogBuffer {
     private val installed = AtomicBoolean(false)
     private val lock = Any()
     private val buffer = ArrayDeque<DesktopLogEntry>(MAX_ENTRIES)
-    private val _entries = MutableStateFlow<List<DesktopLogEntry>>(emptyList())
-    val entries: StateFlow<List<DesktopLogEntry>> = _entries.asStateFlow()
+    private var nextId = 0L
+
+    /** A copy to read. Streams log many lines a second, so readers ask when they need it instead of being told about each line. */
+    fun snapshot(): List<DesktopLogEntry> = synchronized(lock) { buffer.toList() }
 
     internal fun shouldDropRoutineNoise(level: String, message: String): Boolean {
         if (level != "INFO") return false
@@ -57,21 +57,17 @@ object DesktopLogBuffer {
             while (buffer.size >= MAX_ENTRIES) {
                 buffer.removeFirst()
             }
-            buffer.addLast(entry)
-            _entries.value = buffer.toList()
+            buffer.addLast(entry.copy(id = nextId++))
         }
     }
 
     fun clear() {
-        synchronized(lock) {
-            buffer.clear()
-            _entries.value = emptyList()
-        }
+        synchronized(lock) { buffer.clear() }
     }
 
     fun formatAll(): String {
         val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
-        return _entries.value.joinToString("\n") { entry ->
+        return snapshot().joinToString("\n") { entry ->
             "[${fmt.format(Date(entry.timestampMs))}] ${entry.level}: ${entry.message}"
         }
     }

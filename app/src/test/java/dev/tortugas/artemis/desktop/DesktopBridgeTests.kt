@@ -387,7 +387,7 @@ class DesktopBridgeTests {
         DesktopLogBuffer.install()
         LimeLog.info("rev_03 test info entry")
         LimeLog.warning("rev_03 test warn entry")
-        val entries = DesktopLogBuffer.entries.value
+        val entries = DesktopLogBuffer.snapshot()
         assertTrue(entries.any { it.level == "INFO" && it.message.contains("rev_03 test info entry") })
         assertTrue(entries.any { it.level == "WARNING" && it.message.contains("rev_03 test warn entry") })
         assertTrue(DesktopLogBuffer.formatAll().contains("rev_03 test warn entry"))
@@ -395,9 +395,9 @@ class DesktopBridgeTests {
         for (i in 0..(DesktopLogBuffer.MAX_ENTRIES + 10)) {
             DesktopLogBuffer.append(dev.tortugas.artemis.desktop.bridge.DesktopLogEntry(i.toLong(), "INFO", "msg-$i"))
         }
-        assertEquals(DesktopLogBuffer.MAX_ENTRIES, DesktopLogBuffer.entries.value.size)
+        assertEquals(DesktopLogBuffer.MAX_ENTRIES, DesktopLogBuffer.snapshot().size)
         DesktopLogBuffer.clear()
-        assertTrue(DesktopLogBuffer.entries.value.isEmpty())
+        assertTrue(DesktopLogBuffer.snapshot().isEmpty())
     }
 
     @Test
@@ -409,7 +409,7 @@ class DesktopBridgeTests {
         LimeLog.info("Parallel poll for null returned address: null")
         LimeLog.warning("Parallel poll for Robs_Desktop returned address: 192.168.50.40:47989")
 
-        val entries = DesktopLogBuffer.entries.value
+        val entries = DesktopLogBuffer.snapshot()
         assertFalse(entries.any { it.message.contains("Starting parallel poll for Robs_Desktop") })
         assertFalse(entries.any { it.level == "INFO" && it.message.contains("192.168.50.40:47989") })
         assertTrue(entries.any { it.level == "INFO" && it.message == "Parallel poll for null returned address: null" })
