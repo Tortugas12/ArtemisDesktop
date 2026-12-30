@@ -147,7 +147,7 @@ def minimise():
     check("life.hide_while_connecting", all(r), "reconnects on return", r)
     r = []
     for i in range(3):  # launch another app from the library while one stream is hidden
-        end_stream(); launch(app="Desktop", window="windowed", t=30); sh("input keyevent 3"); time.sleep(4); clear_logs(); A.do("clearlog"); launch_link(app="Virtual Desktop", window="windowed", extra="&width=1000&height=700&fps=30", t=0); v = wait_stream(35); q = (A.reqs("launch", "resume") or [{}])[0]; r.append((v, q.get("appid"), app_id("Virtual Desktop"), q.get("mode"))); shot(f"hidden-then-other-{i}")
+        end_stream(); launch(app="Desktop", window="windowed", t=30); sh("input keyevent 3"); time.sleep(4); clear_logs(); A.do("clearlog"); launch_link(app="Virtual Desktop", window="windowed", extra="&width=1000&height=700&fps=30", t=0); v = wait_stream(35); q = (A.reqs("launch", "resume") or [{"q": {}}])[0]["q"]; r.append((v, q.get("appid"), app_id("Virtual Desktop"), q.get("mode"))); shot(f"hidden-then-other-{i}")
     check("life.other_app_while_hidden", all(x[0] and str(x[1]) == str(x[2]) and x[3] == "1000x700x30" for x in r), "the new app opens at the size and rate its link asked for", r)
     end_stream(); launch(window="windowed", t=30); t = tid(); sh("input keyevent 3"); time.sleep(3); subprocess.run(f"sudo iptables -I OUTPUT -d {HOST_A} -j DROP", shell=True); open_again(t); time.sleep(25); msg = texts(None)[:8]; shot("return-host-off"); subprocess.run(f"sudo iptables -D OUTPUT -d {HOST_A} -j DROP", shell=True)
     check("life.host_off_on_return", "FATAL" not in crashes() and (bool(find("rror|onnect|ffline|tarting")) or not in_stream()), "says what is wrong, no crash", msg); crash_check("life")
