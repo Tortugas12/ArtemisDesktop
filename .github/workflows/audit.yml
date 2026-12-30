@@ -63,8 +63,10 @@ jobs:
       - uses: actions/download-artifact@v7
         with: { name: apks, path: apks }
       - name: Start simulated host
+        timeout-minutes: 10
         run: echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"; mkdir -p $OUT; bash audit/host/start.sh 2>&1 | tee $OUT/host-start.log
       - name: Boot emulator
+        timeout-minutes: 25
         run: bash audit/driver/emu.sh 2>&1 | tee $OUT/emu-boot.log
       - name: Run suite
         run: |

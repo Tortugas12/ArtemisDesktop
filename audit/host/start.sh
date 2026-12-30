@@ -38,7 +38,7 @@ sudo systemctl mask ctrl-alt-del.target; sudo systemctl daemon-reload
 sudo udevadm settle; sudo setfacl -b /dev/uinput 2>/dev/null; sudo chmod 666 /dev/uinput; ls -l /dev/uinput   # the package's udev rule resets this
 sunshine --creds audit audit >"$OUT/creds.log" 2>&1
 # Sunshine's PulseAudio capture sometimes aborts between sessions, so bring it back and leave a mark the suites can report.
-( while true; do sunshine >>"$OUT/sunshine-stdout.log" 2>&1; echo "$(date +%s) sunshine exited $?" >>"$OUT/host-crashes.txt"; sleep 2; done ) &
+( while true; do sunshine >>"$OUT/sunshine-stdout.log" 2>&1; echo "$(date +%s) sunshine exited $?" >>"$OUT/host-crashes.txt"; sleep 2; done ) </dev/null >/dev/null 2>&1 &   # detached, or the CI step waits for it forever
 for i in $(seq 40); do curl -s -o /dev/null http://127.0.0.1:48989/serverinfo && break; sleep 1; done
 curl -s http://127.0.0.1:48989/serverinfo | head -c 900; echo
 python3 -c "import cryptography" 2>/dev/null || pip install -q --break-system-packages cryptography
