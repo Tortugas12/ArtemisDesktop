@@ -95,4 +95,9 @@ def main():
         end_stream(); set_prefs(autoResizeOnWindowChange=True); launch(window="windowed"); time.sleep(3); A.do("clearlog"); m = re.search(r"\bt(\d+)\b", sh("dumpsys activity activities | grep -m1 'com.limelight.Game'"))
         sh(f"am task resize {m.group(1)} 100 100 1140 820"); time.sleep(6); r = last_launch(); check("resize.auto", bool(r) and wait_stream(25), "reconnects at window size", r and r["mode"]); shot("resize-auto")
     case(resize)
+
+    def remove_pc_mid_session():
+        end_stream(); start(); time.sleep(2); launch(window="windowed"); start(); time.sleep(2); click("Options for Audit A"); time.sleep(0.8); click("^Remove PC$"); time.sleep(0.8); click("^Remove$"); time.sleep(3); shot("removed-mid-session")
+        check("session.remove_pc_mid_stream", "FATAL" not in crashes() and bool(pid()), "no crash when the streaming PC is removed", texts()[:12]); end_stream()
+    case(remove_pc_mid_session)
     kb.close(); crash_check("session")

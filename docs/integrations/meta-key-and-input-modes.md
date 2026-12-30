@@ -42,7 +42,7 @@ Switch modes anytime with **`Ctrl + Alt + Shift + M`** or from the **Command Isl
 ### Desktop Mode (`DESKTOP_ABSOLUTE`)
 * **Default for:** `Virtual Desktop`, `Desktop`, `Windows Desktop`, `Explorer`, `mstsc`.
 * **Pointer Capture (Fullscreen & Windowed):** Captures the pointer natively via Android 17 `requestPointerCapture()` (`POINTER_CAPTURE_MODE_RELATIVE`) so the cursor stays locked inside your Windows desktop—preventing accidental Googlebook OS top-bar drop-downs in fullscreen and edge escapes in windowed mode.
-* **Two-Finger Trackpad Scroll:** Captured `ACTION_SCROLL` wheel/trackpad events are isolated from cursor movement and routed through `HighResScrollAccumulator` for smooth, zero-drift scrolling, while pre-Android 17 uncaptured fallbacks continue using `DesktopScrollTracker`. Honors **Settings → Input → Natural Trackpad Scrolling**.
+* **Two-Finger Trackpad Scroll:** Captured `ACTION_SCROLL` wheel/trackpad events are isolated from cursor movement and routed through `HighResScrollAccumulator` for smooth, zero-drift scrolling, while pre-Android 17 uncaptured fallbacks continue using `DesktopScrollTracker`. **Settings → Input → Natural Trackpad Scrolling** sets the trackpad's direction. Mouse wheels keep theirs.
 * **True Pointer Release & Click-to-Recapture:** Press **`Ctrl + Alt + Shift + Z`** to release pointer capture, restore the local Googlebook arrow cursor, and return Meta to Googlebook OS (in windowed mode). Click anywhere inside the stream window to lock the pointer back in immediately (configurable via **Settings → Input → Click Stream to Re-Capture Pointer**), or press `Ctrl+Alt+Shift+Z` again.
 
 ### Gaming Mode (`GAMING_CAPTURED`)
@@ -51,8 +51,9 @@ Switch modes anytime with **`Ctrl + Alt + Shift + M`** or from the **Command Isl
 * **Two-Finger Scroll & Buttons:** Full two-finger scrolling via `HighResScrollAccumulator` / `TouchpadCaptureTracker`, plus external mouse scroll wheel and Back/Forward side buttons (`X1`/`X2`).
 
 ### Gamepad Support
-* USB, Bluetooth, and 2.4 GHz controllers are hot-plugged automatically and always routed directly to the host regardless of Desktop/Gaming mode.
-* Press **`Start + Select`** simultaneously on any controller to toggle the **Command Island**.
+* USB, Bluetooth, and 2.4 GHz controllers are hot-plugged automatically and routed directly to the host in both modes.
+* Press **`Start + Select`** simultaneously on any controller to toggle the **Command Island**. While it is open, the controller moves around in it (D-pad or stick, **A** to choose, **B** to close) and the PC receives none of those presses.
+* In the library, the D-pad or stick moves between apps, **A** launches, **X** switches Desktop/Gaming mode, **LB/RB** switches PC, and **Start** opens Settings.
 
 ---
 

@@ -31,7 +31,7 @@ def main():
             A.do("clearlog"); t = time.time(); freeform(1200 if i % 2 else 900, 760)
             while time.time() - t < 8 and not last_launch(): time.sleep(0.05)
             r = time.time() - t; ok = wait_stream(20); v.append((round(r, 2), round(time.time() - t, 2) if ok else None))
-        rec("claim.reconnect_1s", "INFO", "docs: about 1 second", f"(request, video) seconds: {v}")
+        rec("claim.reconnect_1s", "INFO", "measured on the emulator; the docs no longer promise a time", f"(request, video) seconds: {v}")
     case(reconnect_time)
 
     def close_and_resume():
@@ -60,6 +60,9 @@ def main():
             b = [int(x) for x in re.findall(r"Streaming bitrate is (\d+)", open(f"{OUT}/sunshine.log", errors="replace").read()[n:]) if x != "1000000"]; out.setdefault(m, []).append(b[-1] if b else None)
         sh("cmd netpolicy set metered-network AndroidWifi undefined"); a, b = out["false"][-1], out["true"][-1]
         check("claim.metered_keeps_bitrate", bool(a and b) and b > a * 0.9, "chosen bitrate used, or the cut is shown", out)
+        sh("cmd netpolicy set metered-network AndroidWifi true"); end_stream(); set_prefs(reduceQualityOnMetered=True); n = len(open(f"{OUT}/sunshine.log", errors="replace").read()); launch(window="borderless", t=30); shot("claim-metered-reduced")
+        r = [int(x) for x in re.findall(r"Streaming bitrate is (\d+)", open(f"{OUT}/sunshine.log", errors="replace").read()[n:]) if x != "1000000"]; sh("cmd netpolicy set metered-network AndroidWifi undefined"); end_stream(); set_prefs(reduceQualityOnMetered=False)
+        check("claim.metered_reduced_on_request", bool(a and r) and r[-1] < a * 0.4, "about a quarter of the bitrate when the setting is on", (a, r))
     case(metered)
 
     def wake():

@@ -26,7 +26,12 @@ def resize():
     for i in range(200):
         w, h = rnd.randrange(400, 1500), rnd.randrange(300, 900); sh(f"am task resize {t} 40 40 {40+w} {40+h}"); time.sleep(rnd.choice((0.05, 0.2, 0.7, 1.5)))
         if i % 20 == 19: s.append(pss())
-    time.sleep(5); shot("stress-resize"); check("stress.resize_200", wait_stream(30), "video running after 200 resizes", top_activity()); slope("stress.resize_leak", s, ("pss_mb", "threads", "fds"), dict(pss_mb=80, threads=10, fds=40)); kb = Keyboard()
+    # Android queues the resizes and can still be applying them minutes later: wait until reconnects have stopped for 15 s
+    t0 = time.time(); n, since = -1, time.time()
+    while time.time() - t0 < 240 and time.time() - since < 15:
+        c = len(A.reqs("launch", "resume")); since = since if c == n else time.time(); n = c; time.sleep(1)
+    settled = time.time() - since >= 15; shot("stress-resize")
+    check("stress.resize_200", settled and wait_stream(30), "reconnects stop once Android has applied all resizes, and video runs", f"settled={settled} after {time.time() - t0:.0f}s {top_activity()[:150]}"); slope("stress.resize_leak", s, ("pss_mb", "threads", "fds"), dict(pss_mb=80, threads=10, fds=40)); kb = Keyboard()
     for i in range(30): kb.short(rnd.choice("FMZXS")); time.sleep(rnd.choice((0, 0.3, 1.2)))
     time.sleep(8); shot("stress-toggles"); check("stress.toggle_storm", in_stream() and wait_stream(30), "video running after 30 rapid toggles", (top_activity(), texts()[:8])); kb.close(); crash_check("stress.resize")
 

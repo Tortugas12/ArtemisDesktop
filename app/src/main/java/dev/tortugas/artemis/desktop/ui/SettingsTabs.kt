@@ -1,8 +1,9 @@
 package dev.tortugas.artemis.desktop.ui
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -27,6 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -40,19 +46,20 @@ import dev.tortugas.artemis.desktop.domain.CursorBehavior
 import dev.tortugas.artemis.desktop.domain.DesktopLaunchContract
 import dev.tortugas.artemis.desktop.domain.DesktopLaunchRequest
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
-import dev.tortugas.artemis.desktop.domain.DevicePillStyle
 import dev.tortugas.artemis.desktop.domain.DesktopShortcutAction
+import dev.tortugas.artemis.desktop.domain.DevicePillStyle
 import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.LaunchModeHint
 import dev.tortugas.artemis.desktop.domain.VideoCodecPref
 import dev.tortugas.artemis.desktop.domain.WindowMode
 import dev.tortugas.artemis.desktop.ui.components.DeviceStatusPills
+import dev.tortugas.artemis.desktop.ui.components.focusOutline
 import dev.tortugas.artemis.desktop.ui.theme.NocturneColors
 
 @Composable
 fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, onUpdate: (DesktopPreferences) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Connected Devices (${devices.devices.size})", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
+        Text("Connected Devices (${devices.shownCount})", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
         DeviceStatusPills(devices, DevicePillStyle.FULL)
 
         SettingChipGroup("Default Mode for Desktop Apps", InputMode.entries, prefs.defaultDesktopAppMode, {
@@ -65,7 +72,7 @@ fun InputSettingsTab(prefs: DesktopPreferences, devices: ConnectedDevicesState, 
 
         Column {
             Text("Trackpad & Mouse Sensitivity: ${"%.2f".format(prefs.trackpadSensitivity)}x", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
-            Slider(value = prefs.trackpadSensitivity.coerceIn(0.15f, 2.5f), onValueChange = { onUpdate(prefs.copy(trackpadSensitivity = it)) }, valueRange = 0.15f..2.5f)
+            Slider(value = prefs.trackpadSensitivity.coerceIn(0.15f, 2.5f), onValueChange = { onUpdate(prefs.copy(trackpadSensitivity = it)) }, valueRange = 0.15f..2.5f, modifier = Modifier.semantics { contentDescription = "Trackpad and mouse sensitivity" })
         }
         SettingSwitchRow("Natural Trackpad Scrolling", "Two-finger scroll follows content direction. Mouse wheels are not affected", prefs.naturalScroll) {
             onUpdate(prefs.copy(naturalScroll = it))
@@ -152,7 +159,7 @@ fun VideoSettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPreferences) -
         }
         Column {
             Text("Target Bitrate: ${prefs.bitrateMbps} Mbps (Wi-Fi 7 Ready)", style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
-            Slider(value = prefs.bitrateMbps.toFloat(), onValueChange = { onUpdate(prefs.copy(bitrateMbps = it.toInt())) }, valueRange = 10f..300f)
+            Slider(value = prefs.bitrateMbps.toFloat(), onValueChange = { onUpdate(prefs.copy(bitrateMbps = it.toInt())) }, valueRange = 10f..300f, modifier = Modifier.semantics { contentDescription = "Target bitrate" })
         }
         SettingSwitchRow("Reduce Quality on Metered Networks", "Uses ${(prefs.bitrateMbps / 4).coerceAtLeast(5)} Mbps when Android says the network is metered, such as a phone hotspot", prefs.reduceQualityOnMetered) {
             onUpdate(prefs.copy(reduceQualityOnMetered = it))
@@ -227,8 +234,12 @@ fun IntegrationsSettingsTab(prefs: DesktopPreferences, onUpdate: (DesktopPrefere
 
 @Composable
 internal fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(10.dp)
+    // The whole row is the switch, for clicks and for screen readers
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clip(shape).focusOutline(interactions, shape)
+            .toggleable(checked, interactions, LocalIndication.current, role = Role.Switch, onValueChange = onCheckedChange),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -236,7 +247,7 @@ internal fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean,
             Text(title, style = MaterialTheme.typography.titleSmall, color = NocturneColors.TextPrimary)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = NocturneColors.TextSecondary)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -254,12 +265,14 @@ internal fun <T> SettingChipGroup(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { option ->
                 val active = option == selected
+                val interactions = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (active) NocturneColors.AccentDesktop.copy(alpha = 0.18f) else NocturneColors.CardSurface)
                         .border(1.dp, if (active) NocturneColors.AccentDesktop else NocturneColors.HairlineBorder, RoundedCornerShape(10.dp))
-                        .clickable { onSelect(option) }
+                        .focusOutline(interactions, RoundedCornerShape(10.dp))
+                        .selectable(active, interactions, LocalIndication.current, role = Role.RadioButton) { onSelect(option) }
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
                     Text(

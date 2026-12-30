@@ -6,7 +6,7 @@ This guide covers configuring and testing **loop-safe two-way clipboard sync**, 
 
 ## 1. Automatic Two-Way Clipboard Sync
 
-Artemis Desktop synchronizes plain-text clipboards between Googlebook OS and your Windows host automatically whenever the stream window gains or loses focus, using **SHA-256 content hashing** so incoming text from Windows never echoes back in a loop.
+Artemis Desktop synchronizes plain-text clipboards between Googlebook OS and your Windows host automatically whenever the stream window gains or loses focus, using **SHA-256 content hashing** so incoming text from Windows never echoes back in a loop. Each copied text is sent once.
 
 ### Step-by-Step Setup
 1. Open **Artemis Desktop → Settings → Remote Desktop**.
@@ -28,7 +28,7 @@ The **Command Island** is a frosted glass control bar docked at the top-center o
 
 ### How to Open & Close It
 * **Keyboard:** Press **`Ctrl + Alt + Shift + X`** to open the Command Island and Quick Commands popover (press again to close).
-* **Gamepad:** Press **`Start + Select`** together to toggle the Command Island.
+* **Gamepad:** Press **`Start + Select`** together to toggle the Command Island. Move with the D-pad or stick, press **A** to choose and **B** to close. The PC doesn't receive these presses.
 * **Mouse Dismissal:** Click the **Close** button on the right end of the Command Island bar to dismiss it and immediately re-capture the pointer.
 
 ### Available Quick Actions
@@ -36,7 +36,7 @@ The **Command Island** is a frosted glass control bar docked at the top-center o
 * **Window Toggle:** Switch Fullscreen ↔ Windowed *(automatically switches between your Fullscreen and Windowed Desktop scaling profiles)*.
 * **Stats HUD:** Toggle FPS, decode latency, resolution, active scaling badge (`1:1 DPI`, `1x`, `2x`, `3x`), and Aspect Ratio readout.
 * **Commands:** Expand or collapse the Quick Commands popover.
-* **FS Scale / Win Scale (`Vibepollo DPI`, `1x`, `2x`, `3x`):** Live-adjust Desktop scaling for the active window state (saves automatically and reconnects in ~1 second).
+* **FS Scale / Win Scale (`Vibepollo DPI`, `1x`, `2x`, `3x`):** Live-adjust Desktop scaling for the active window state (saves automatically and reconnects).
 * **Aspect Ratio (`Fit`, `16:9`, `16:10`, `4:3`, `21:9`, `32:9`):** Live-switch Virtual Display aspect ratio without leaving the session.
 * **Quick Host Keys:** Send **`Ctrl+Alt+Del`** (for Windows lock screen / Task Manager) or **`Win Key`** directly.
 * **Clipboard Pull / Push:** Force immediate clipboard sync.

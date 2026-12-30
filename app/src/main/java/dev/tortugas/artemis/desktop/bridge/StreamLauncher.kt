@@ -2,6 +2,7 @@ package dev.tortugas.artemis.desktop.bridge
 
 import android.app.Activity
 import android.app.ActivityOptions
+import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Bundle
@@ -61,13 +62,19 @@ internal object StreamLauncher {
         activity.startActivity(intent, if (window == WindowMode.WINDOWED) windowedOptions(activity, saved) else null)
     }
 
+    /** The size a new stream window opens at. */
+    fun newWindowSize(context: Context, saved: SavedWindow?): Pair<Int, Int> {
+        val density = context.resources.displayMetrics.density
+        val panel = DesktopWindowController.detectBestDisplayMode(context)
+        val maxFraction = if (saved != null) 1f else MAX_DISPLAY_FRACTION
+        return minOf(saved?.windowWidth ?: (DEFAULT_WIDTH_DP * density).toInt(), (panel.width * maxFraction).toInt()) to
+            minOf(saved?.windowHeight ?: (DEFAULT_HEIGHT_DP * density).toInt(), (panel.height * maxFraction).toInt())
+    }
+
     /** Without these, a new task copies the full screen state of the window it was started from. */
     private fun windowedOptions(activity: Activity, saved: SavedWindow?): Bundle {
-        val metrics = activity.resources.displayMetrics
         val panel = DesktopWindowController.detectBestDisplayMode(activity)
-        val maxFraction = if (saved != null) 1f else MAX_DISPLAY_FRACTION
-        val w = minOf(saved?.windowWidth ?: (DEFAULT_WIDTH_DP * metrics.density).toInt(), (panel.width * maxFraction).toInt())
-        val h = minOf(saved?.windowHeight ?: (DEFAULT_HEIGHT_DP * metrics.density).toInt(), (panel.height * maxFraction).toInt())
+        val (w, h) = newWindowSize(activity, saved)
         val left = (panel.width - w) / 2
         val top = (panel.height - h) / 2
         return ActivityOptions.makeBasic().setLaunchBounds(Rect(left, top, left + w, top + h)).toBundle()

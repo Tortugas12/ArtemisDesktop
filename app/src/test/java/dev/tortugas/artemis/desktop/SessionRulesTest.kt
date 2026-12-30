@@ -1,6 +1,9 @@
 package dev.tortugas.artemis.desktop
 
 import dev.tortugas.artemis.desktop.domain.AspectRatioMode
+import dev.tortugas.artemis.desktop.domain.DesktopScalingStrategy
+import dev.tortugas.artemis.desktop.domain.DisplayPreset
+import dev.tortugas.artemis.desktop.domain.InputMode
 import dev.tortugas.artemis.desktop.domain.DesktopPreferences
 import dev.tortugas.artemis.desktop.domain.DisplayResolutionCalculator
 import dev.tortugas.artemis.desktop.domain.IslandGamepadRouter
@@ -92,5 +95,18 @@ class SessionRulesTest {
         assertEquals(saved.savedWindow, saved.copy(bitrateMbps = 20).droppingStaleWindow(saved).savedWindow)
         val other = AspectRatioMode.entries.first { it != saved.aspectRatio }
         assertNull(saved.copy(aspectRatio = other).droppingStaleWindow(saved).savedWindow)
+    }
+
+    @Test
+    fun lockedRatiosHoldAtTheMinimumSize() {
+        AspectRatioMode.entries.mapNotNull { mode -> mode.ratio?.let { mode to it } }.forEach { (mode, ratio) ->
+            for ((w, h) in listOf(200 to 900, 640 to 360, 700 to 300, 500 to 500, 1280 to 361)) {
+                val out = DisplayResolutionCalculator.compute(
+                    DisplayPreset.MATCH_WINDOW_SIZE, mode, DesktopScalingStrategy.INTEGER_SCALING, 1, InputMode.DESKTOP_ABSOLUTE, 1920, 1080, w, h
+                )
+                assertTrue("$mode at ${w}x$h gave ${out.label}", out.width >= 640 && out.height >= 360)
+                assertEquals("$mode at ${w}x$h gave ${out.label}", ratio, out.width.toDouble() / out.height, 0.02)
+            }
+        }
     }
 }

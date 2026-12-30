@@ -14,12 +14,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tortugas.artemis.desktop.bridge.ConnectedDevicesState
 import dev.tortugas.artemis.desktop.domain.ActiveInputSource
@@ -50,7 +50,7 @@ fun FloatingHostRail(
 ) {
     Column(
         modifier = modifier.width((if (expanded) LibraryLayoutPolicy.RAIL_EXPANDED else LibraryLayoutPolicy.RAIL_COLLAPSED).dp)
-            .nocturneGlass(RoundedCornerShape(18.dp), containerColor = NocturneColors.SidebarSurface).padding(16.dp),
+            .nocturneGlass(RoundedCornerShape(18.dp), containerColor = NocturneColors.SidebarSurface).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(
@@ -72,7 +72,7 @@ fun FloatingHostRail(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(12.dp)).background(NocturneColors.CardSurface)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp).clip(RoundedCornerShape(12.dp)).background(NocturneColors.CardSurface)
                 .border(1.dp, NocturneColors.HairlineBorder, RoundedCornerShape(12.dp)).clickable(onClick = onAddHost).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (expanded) Arrangement.Center else Arrangement.Center
@@ -84,7 +84,7 @@ fun FloatingHostRail(
             }
         }
 
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             RailNavItem(DesktopIcons.Library, "Library", selected = true, expanded = expanded, onClick = {})
             RailNavItem(DesktopIcons.Settings, "Settings", selected = false, expanded = expanded, onClick = onOpenSettings)
             RailNavItem(DesktopIcons.Diagnostics, "Diagnostics", selected = false, expanded = expanded, onClick = onOpenDiagnostics)

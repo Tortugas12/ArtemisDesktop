@@ -23,7 +23,10 @@ data class ConnectedDevicesState(
     val hasExternalMouse: Boolean = false,
     val hasTouchpad: Boolean = false,
     val hasKeyboard: Boolean = false
-)
+) {
+    /** How many devices the app shows. Android also lists buttons and duplicates that are not devices to a user. */
+    val shownCount: Int get() = listOf(hasTouchpad, hasExternalMouse, hasKeyboard).count { it } + gamepadCount
+}
 
 class HardwareDeviceMonitor(context: Context) {
     private val inputManager = context.getSystemService(Context.INPUT_SERVICE) as InputManager

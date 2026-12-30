@@ -3,20 +3,14 @@ package dev.tortugas.artemis.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -26,26 +20,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.limelight.nvstream.http.PairingManager
 import dev.tortugas.artemis.desktop.domain.DesktopError
 import dev.tortugas.artemis.desktop.domain.HostSummary
-import dev.tortugas.artemis.desktop.ui.components.DesktopIcons
 import dev.tortugas.artemis.desktop.ui.theme.NocturneColors
-import dev.tortugas.artemis.desktop.ui.theme.nocturneGlass
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddHostDialog(
     busy: Boolean,
@@ -55,13 +40,7 @@ fun AddHostDialog(
 ) {
     var address by remember { mutableStateOf("") }
     ModalScrim(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(460.dp)
-                .nocturneGlass(RoundedCornerShape(18.dp))
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+        ModalCard(460.dp) {
             ModalHeader("Add Vibepollo / Apollo Host", onDismiss)
             Text(
                 "Enter your gaming PC's LAN IP, Tailscale IP, or hostname.",
@@ -78,9 +57,8 @@ fun AddHostDialog(
             error?.let {
                 Text(it.userMessage, style = MaterialTheme.typography.bodySmall, color = NocturneColors.Danger)
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModalButton("Cancel", NocturneColors.TextSecondary, onClick = onDismiss)
-                Spacer(modifier = Modifier.width(10.dp))
                 ModalButton(
                     label = if (busy) "Connecting..." else "Add Host",
                     accent = NocturneColors.AccentDesktop,
@@ -92,6 +70,7 @@ fun AddHostDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PairingDialog(
     host: HostSummary,
@@ -116,16 +95,10 @@ fun PairingDialog(
     }
 
     ModalScrim(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(460.dp)
-                .nocturneGlass(RoundedCornerShape(18.dp))
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+        ModalCard(460.dp) {
             ModalHeader("Pair with ${host.name}", onDismiss)
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModeChip("PIN Pairing", !useOtpMode) { useOtpMode = false }
                 ModeChip("Vibepollo / Apollo OTP", useOtpMode) { useOtpMode = true }
             }
@@ -184,9 +157,8 @@ fun PairingDialog(
                 Text(it.userMessage, style = MaterialTheme.typography.bodySmall, color = NocturneColors.Danger)
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModalButton("Cancel", NocturneColors.TextSecondary, onClick = onDismiss)
-                Spacer(modifier = Modifier.width(10.dp))
                 if (!useOtpMode) {
                     ModalButton(
                         label = "Generate New PIN",
@@ -204,63 +176,6 @@ fun PairingDialog(
                 }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-fun ModalScrim(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    // Keyboard and controller focus moves into the dialog and stays there
-    val dialog = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        dialog.requestFocus()
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
-            .pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
-            .semantics { onClick(label = "Close") { onDismiss(); true } },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier.focusRequester(dialog).focusProperties { exit = { FocusRequester.Cancel } }.focusGroup()
-                .pointerInput(Unit) { detectTapGestures { } }
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-fun ModalHeader(title: String, onDismiss: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = NocturneColors.TextPrimary)
-        Icon(
-            imageVector = DesktopIcons.Close,
-            contentDescription = "Close",
-            tint = NocturneColors.TextSecondary,
-            modifier = Modifier.size(20.dp).clickable(onClick = onDismiss)
-        )
-    }
-}
-
-@Composable
-fun ModalButton(label: String, accent: Color, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(accent.copy(alpha = if (enabled) 0.2f else 0.08f))
-            .border(1.dp, accent.copy(alpha = if (enabled) 0.55f else 0.2f), RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Text(label, style = MaterialTheme.typography.titleSmall, color = if (enabled) accent else NocturneColors.TextMuted)
     }
 }
 

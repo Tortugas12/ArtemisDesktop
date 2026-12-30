@@ -44,7 +44,7 @@ def main():
                 check(f"settings.ui.{key}.{val}", got == val, val, got)
         for tab, sw in {TABS[0]: [("Use Vibepollo / Apollo Virtual Display", "useVirtualDisplay"), ("Auto-adjust resolution on window resize", "autoResizeOnWindowChange")],
                         TABS[1]: [("Natural Trackpad Scrolling", "naturalScroll"), ("Hide Local Cursor in Desktop Mode", "cursorBehavior"), ("Click Stream to Re-Capture Pointer", "clickToRecapturePointer"), ("Gamepad Rumble & Multi-Controller", "gamepadRumbleEnabled")],
-                        TABS[2]: [("Qualcomm Ultra-Low Latency", "qualcommUllDecoder"), ("HDR 10-bit Output", "hdr10BitEnabled")],
+                        TABS[2]: [("Qualcomm Ultra-Low Latency", "qualcommUllDecoder"), ("HDR 10-bit Output", "hdr10BitEnabled"), ("Reduce Quality on Metered Networks", "reduceQualityOnMetered"), ("Mute When Unfocused", "muteWhenUnfocused")],
                         TABS[3]: [("Automatic Two-Way Clipboard Sync", "clipboardSyncEnabled"), ("Show Shortcut Hints", "showShortcutHintsOnStart")],
                         TABS[4]: [("Return Focus to Caller App", "returnToCallerOnExit"), ("Auto-Wake Host", "autoWakeOnDeepLink")]}.items():
             open_tab(TABS[3] if tab != TABS[3] else TABS[4]); open_tab(tab); shot("settings-switches-" + tab)
@@ -64,7 +64,7 @@ def main():
     def restart_and_reset():
         p = get_prefs(); stop(); start(); time.sleep(4)
         check("settings.survive_restart", get_prefs() == p, "unchanged", "same" if get_prefs() == p else "changed")
-        open_tab(TABS[0]); click("Reset Tab to Snapdragon Defaults"); time.sleep(0.8); q = get_prefs()
+        open_tab(TABS[0]); tap(scroll_to("Reset Tab to Snapdragon Defaults")); time.sleep(0.8); q = get_prefs()
         check("settings.reset_only_current_tab", q["displayPreset"] == "AUTO_MATCH_DISPLAY" and q["naturalScroll"] == p["naturalScroll"], "display reset, input kept", {k: (p[k], q[k]) for k in p if p[k] != q[k]})
         stop()
     case(restart_and_reset)

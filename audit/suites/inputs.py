@@ -105,6 +105,8 @@ def main():
         check("gamepad.four_at_once", len(devs) >= 8, "4 pads x 3 A-presses on host (first may precede my listener)", (len(devs), added)); g[0].close(); time.sleep(2); t = time.time(); g[1].press("B"); time.sleep(0.8); check("gamepad.hot_unplug", any(e.get("code") == 305 for e in host_events(t)), "others keep working", len(host_events(t)))
         n = Gamepad(9); time.sleep(1); t = time.time(); n.press("X"); time.sleep(0.8); check("gamepad.hot_plug", bool(host_events(t)), "new pad works", len(host_events(t))); n.press("START", "SELECT"); time.sleep(1); shot("gamepad-island"); check("gamepad.start_select_opens_island", bool(find("^Disconnect$")), "Command Island", texts()[:6])
         f0 = [x for x in dump() if x.a.get("focused") == "true"]; n.dpad(1, 0); n.dpad(1, 0); f1 = [x for x in dump() if x.a.get("focused") == "true"]; shot("gamepad-island-nav"); check("gamepad.can_navigate_island", str(f0) != str(f1), "D-pad moves focus in island", (f0, f1))
+        t = time.time(); n.press("X"); n.press("B"); time.sleep(1); check("gamepad.island_presses_stay_local", not [e for e in host_events(t) if e["type"] == 1 and e["value"]] and not find("^Disconnect$"), "B closes the island and the PC sees no presses", host_events(t)[:6])
+        t = time.time(); n.press("X"); time.sleep(0.8); check("gamepad.back_to_host_after_island", bool(host_events(t)), "buttons reach the PC again", len(host_events(t)))
         for x in g[1:] + [n]: x.close()
     case(pads)
 
