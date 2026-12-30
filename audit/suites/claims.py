@@ -36,14 +36,14 @@ def main():
 
     def close_and_resume():
         end_stream(); set_prefs(windowMode="WINDOWED"); launch(window="windowed"); kb = Keyboard(); kb.short("Q"); time.sleep(3); start(); t = time.time(); b = wait("^Running$|Running", 20); shot("claim-running"); check("claim.running_badge", bool(b), "Running badge after disconnect", f"{time.time()-t:.1f}s {texts()[:25]}")
-        click("Virtual Desktop"); time.sleep(1); A.do("clearlog"); click("^Resume$"); ok = wait_stream(25); check("claim.resume", ok and bool(A.reqs("resume")), "Resume uses /resume", [r["path"] for r in A.log()][-6:]); kb.short("Q"); time.sleep(3); start(); time.sleep(3); click("Virtual Desktop"); time.sleep(1); click("Quit Active Session"); time.sleep(4); shot("claim-quit"); check("claim.quit_clears_badge", A.state()["currentgame"] == 0 and not find("^Running$"), "app closed, badge gone", texts()[:25]); kb.close()
+        click("Virtual Desktop"); time.sleep(1); A.do("clearlog"); click("^Resume"); ok = wait_stream(25); check("claim.resume", ok and bool(A.reqs("resume")), "Resume uses /resume", [r["path"] for r in A.log()][-6:]); kb.short("Q"); time.sleep(3); start(); time.sleep(3); click("Virtual Desktop"); time.sleep(1); click("Quit Active Session"); time.sleep(4); shot("claim-quit"); check("claim.quit_clears_badge", A.state()["currentgame"] == 0 and not find("^Running$"), "app closed, badge gone", texts()[:25]); kb.close()
     case(close_and_resume)
 
     def recapture_setting():
         for on in (True, False):
             end_stream(); set_prefs(clickToRecapturePointer=on); launch(window="borderless"); kb = Keyboard(); m = Mouse(); time.sleep(1); kb.short("Z"); time.sleep(1); m.move(5, 5); m.btn(); time.sleep(1.2); t = time.time()
             for _ in range(5): m.move(20, 0); m.delay(20)
-            time.sleep(1); w = wait("Pointer Captured", 1); cap = "true" in sh("dumpsys input | grep -iE 'Pointer ?Capture.*(enable|request)'").lower(); check(f"claim.click_recapture_{on}", cap == on or bool(w) == on, f"recapture={on}", (cap, bool(w), rel_sum(t, 0))); kb.close(); m.close()
+            time.sleep(1); w = wait("Pointer Captured", 1); cap = "true" in sh("dumpsys input | grep -iE 'Pointer ?Capture.*(enable|request)'").lower(); check(f"claim.click_recapture_{on}", (rel_sum(t, 0) > 0) == on, f"recapture={on}", (cap, bool(w), rel_sum(t, 0))); kb.close(); m.close()
     case(recapture_setting)
 
     def island_never_hovers():
