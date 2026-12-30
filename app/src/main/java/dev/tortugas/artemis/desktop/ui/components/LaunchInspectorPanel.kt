@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -150,8 +152,12 @@ fun LaunchInspectorPanel(
             }
         )
 
+        // Both rows are one control each, so a screen reader reads the label with the state
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).toggleable(draftVd, role = Role.Switch) {
+                draftVd = it
+                if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
+            },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -161,13 +167,7 @@ fun LaunchInspectorPanel(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (draftVd) "On" else "Off", style = MaterialTheme.typography.labelLarge, color = if (draftVd) NocturneColors.AccentDesktop else NocturneColors.TextMuted)
-                Switch(
-                    checked = draftVd,
-                    onCheckedChange = {
-                        draftVd = it
-                        if (saveAsDefault) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
-                    }
-                )
+                Switch(checked = draftVd, onCheckedChange = null)
             }
         }
 
@@ -175,23 +175,15 @@ fun LaunchInspectorPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable {
-                    val next = !saveAsDefault
+                .toggleable(saveAsDefault, role = Role.Checkbox) { next ->
                     saveAsDefault = next
                     if (next) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
                 }
-                .padding(vertical = 2.dp),
+                .padding(vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Checkbox(
-                checked = saveAsDefault,
-                onCheckedChange = { next ->
-                    saveAsDefault = next
-                    if (next) onSaveAppDefaults(selectedApp, draftInput, draftWindow, draftVd)
-                },
-                colors = CheckboxDefaults.colors(checkedColor = accent)
-            )
+            Checkbox(checked = saveAsDefault, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = accent))
             Text("Save as default for this app", style = MaterialTheme.typography.bodyMedium, color = NocturneColors.TextPrimary)
         }
 

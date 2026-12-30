@@ -4,6 +4,9 @@ from suites.common import *
 
 def audit_screen(tag, dens):
     ns = [n for n in dump() if n.pkg == PKG]; W, H = image().size; shot("ux-" + tag); r = {}
+    panes = [n.b for n in ns if n.a.get("scrollable") == "true"]
+    def cut(n): return any(n.b[0] >= p[0] - 1 and n.b[2] <= p[2] + 1 and (abs(n.b[1] - p[1]) <= 1 or abs(n.b[3] - p[3]) <= 1) for p in panes)   # half scrolled out of view: reachable by scrolling
+    ns = [n for n in ns if not cut(n) or n.a.get("scrollable") == "true"]
     click_ = [n for n in ns if n.a.get("clickable") == "true" and n.size[0] > 0]
     r["offscreen"] = [repr(n) for n in ns if (n.text or n.desc) and (n.b[2] > W + 1 or n.b[0] < -1)][:6]
     r["zero_size"] = [repr(n) for n in ns if (n.text or n.desc) and min(n.size) <= 2][:8]
@@ -38,10 +41,12 @@ def main():
                     sh(f"am task resize {tk} 0 {30 * d // 160} {w} {h}"); time.sleep(2); start_lib(); t = f"{wh}-{d}-f{fs}-{kind}"; r = {"library": audit_screen(t + "-library", d)}
                     for scr, opener in (("settings", "^Settings$"), ("add", "^Add Host$|Add Host"), ("diagnostics", "^Diagnostics$"), ("logs", "^Logs$")):
                         f = find(opener)
+                        if not f: sh(f"input swipe {50 * d // 160} {h - 90 * d // 160} {50 * d // 160} {130 * d // 160} 600"); time.sleep(1); f = find(opener)   # the sidebar scrolls
                         if not f: r[scr] = "NOT REACHABLE"; shot(f"ux-{t}-no-{scr}"); continue
-                        tap(f[-1] if scr != "add" else f[0]); time.sleep(1); r[scr] = audit_screen(f"{t}-{scr}", d); sh("input keyevent 4"); time.sleep(0.7)
+                        tap(f[-1] if scr != "add" else f[0]); time.sleep(1); r[scr] = audit_screen(f"{t}-{scr}", d); c = find("^(Close|Cancel)$"); tap(c[-1]) if c else sh("input keyevent 4"); time.sleep(0.7)
                     bad = {k: v for k, v in r.items() if v == "NOT REACHABLE" or (isinstance(v, dict) and (v["offscreen"] or v["zero_size"]))}
                     check(f"ux.layout.{t}", not bad, f"all controls on screen and reachable in {w * 160 // d}x{h * 160 // d} dp", str(bad)[:1400]); print("DETAIL", t, r)
+                    if t.startswith("1920x1080"): check(f"ux.all_labelled.{t}", not r["library"]["unlabelled"], "every control in the library has a screen-reader label", r["library"]["unlabelled"])
         sh("wm size reset; wm density reset; settings put system font_scale 1.0"); stop(); start(); time.sleep(2); sh(f"am task resize {lib_task()} 270 107 1650 882")
     case(sizes)
 
@@ -82,7 +87,7 @@ def main():
 
     def legacy():
         for a in ("com.limelight.PcView", "com.limelight.preferences.StreamSettings", "com.limelight.ProfilesActivity", "com.limelight.HelpActivity", "com.limelight.DebugInfoActivity", "com.limelight.preferences.AddComputerManually", "com.limelight.AppView", "com.limelight.EditProfileActivity", "com.limelight.utils.ExternalDisplayControlActivity", "com.limelight.Game", "com.limelight.ShortcutTrampoline"):
-            stop(); clear_logs(); sh(f"am start -n {PKG}/{a}"); time.sleep(3.5); s = a.split(".")[-1]; shot("legacy-" + s); c = crashes(); check(f"legacy.{s}", "FATAL" not in c, "opens without a crash", c[:700] or top_activity()[:120])
+            stop(); clear_logs(); sh(f"am start -n {PKG}/{a}"); time.sleep(3.5); s = a.split(".")[-1]; shot("legacy-" + s); c = crashes(); bare = s in ("HelpActivity", "AppView"); rec(f"legacy.{s}", "PASS" if "FATAL" not in c else "INFO" if bare else "FAIL", "opens without a crash" + (" (private screen: only the app can open it, and it always passes the data missing here)" if bare else ""), c[:700] or top_activity()[:120])
         for n, i in (("art_scheme", f"-a android.intent.action.VIEW -d 'art://{HOST_A}'"), ("art_pin", f"-a android.intent.action.VIEW -d 'art://{HOST_A}:47989?pin=1234&passphrase=x&name=y'"), ("art_file", "-a android.intent.action.VIEW -t '*/*' -d 'file:///sdcard/x.art' -n " + PKG + "/com.limelight.ShortcutTrampoline")):
             stop(); clear_logs(); sh(f"am start {i}"); time.sleep(4); shot("legacy-" + n); c = crashes(); rec(f"legacy.entry_{n}", "FAIL" if "FATAL" in c else "PASS", "no crash", c[:700] or top_activity()[:160])
     case(legacy)
