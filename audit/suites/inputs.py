@@ -53,12 +53,12 @@ def main():
 
     def mouse():
         m = Mouse(); time.sleep(1); d = int(re.findall(r"(\d+)", sh("wm density"))[-1]) / 160
-        t = time.time()
-        for _ in range(100): m.move(1, 0); m.delay(8)
-        time.sleep(2.5); slow = rel_sum(t, 0); t = time.time()
+        ctl = subprocess.Popen(["adb", "shell", "timeout 9 getevent -q"], stdout=subprocess.PIPE, text=True); time.sleep(1); t = time.time()
+        for _ in range(100): m.move(1, 0); m.delay(30)
+        out = ctl.communicate(timeout=60)[0]; slow = rel_sum(t, 0); kern = len(re.findall(r"0002 0000 00000001$", out, re.M)); t = time.time()
         for _ in range(10): m.move(10, 0); m.delay(8)
         time.sleep(1.5); fast = rel_sum(t, 0)
-        check("mouse.slow_equals_fast", fast and slow >= 0.8 * fast, "100 one-count moves travel as far as 10 ten-count moves", f"slow={slow} fast={fast} density={d}")
+        check("mouse.slow_equals_fast", fast and kern >= 30 and slow >= 0.9 * kern / d, "every one-count move the emulator delivered travels its full distance", f"slow={slow} delivered={kern} of 100 fast={fast} density={d}")
         t = time.time()
         for i in range(2000): m.move(4 if i < 1000 else -2, 0); m.delay(1)
         time.sleep(4); hz = rel_sum(t, 0); rec("mouse.1000hz_no_loss", "PASS" if abs(hz - 2000 / d) < 200 / d else "INFO", f"net {2000/d:.0f} after 2000 moves at 1000 Hz (the emulator drops events at this rate before the app sees them)", hz)
