@@ -1,0 +1,86 @@
+"""Pointer, trackpad, gamepads and the Meta-key policy, judged by what the host receives."""
+from suites.common import *
+
+SVC = f"{PKG}/com.limelight.KeyboardAccessibilityService"
+
+
+class Touchpad(UInput):
+    W, H = 3000, 1800
+
+    def __init__(s):
+        super().__init__("Audit Touchpad", [(100, [1, 3]), (101, [272, 325, 330, 333]), (103, [0, 1, 47, 53, 54, 57]), (110, [0, 2])],
+                         [(0, 0, s.W, 30), (1, 0, s.H, 30), (47, 0, 4, 0), (53, 0, s.W, 30), (54, 0, s.H, 30), (57, 0, 65535, 0)]); s.t = 1
+
+    def swipe(s, fingers, dx, dy, steps=25, ms=8):
+        s.t += fingers; xs = [1300 + 300 * i for i in range(fingers)]
+        for k in range(steps + 1):
+            e = []
+            for i in range(fingers):
+                e += [3, 47, i] + ([3, 57, s.t + i] if k == 0 else []) + [3, 53, xs[i] + dx * k // steps, 3, 54, 900 + dy * k // steps]
+            if k == 0: e += [1, 330, 1, 1, 325 if fingers == 1 else 333, 1]
+            s.ev(*e, 0, 0, 0); s.delay(ms)
+        e = []
+        for i in range(fingers): e += [3, 47, i, 3, 57, -1]
+        s.ev(*e, 1, 330, 0, 1, 325 if fingers == 1 else 333, 0, 0, 0, 0); time.sleep(steps * ms / 1000 + 0.8)
+
+
+def main():
+    install(); setup_paired(); launch(window="borderless")
+
+    def mouse():
+        m = Mouse(); time.sleep(1); d = int(re.findall(r"(\d+)", sh("wm density"))[-1]) / 160
+        t = time.time()
+        for _ in range(100): m.move(1, 0); m.delay(8)
+        time.sleep(2.5); slow = rel_sum(t, 0); t = time.time()
+        for _ in range(10): m.move(10, 0); m.delay(8)
+        time.sleep(1.5); fast = rel_sum(t, 0)
+        check("mouse.slow_equals_fast", fast and slow >= 0.8 * fast, "100 one-count moves travel as far as 10 ten-count moves", f"slow={slow} fast={fast} density={d}")
+        for n, c, h in [("left", 272, 272), ("right", 273, 273), ("middle", 274, 274), ("back", 275, 275), ("forward", 276, 276)]:
+            t = time.time(); m.btn(c); time.sleep(0.8); k = key_events(t); check(f"mouse.button_{n}", (h, 1) in k and (h, 0) in k, f"down+up of {h}", k)
+        check("mouse.back_keeps_stream", in_stream(), "stream still open", top_activity())
+        t = time.time(); m.wheel(1); time.sleep(0.6); u = rel_sum(t, 8); t = time.time(); m.wheel(-1); time.sleep(0.6); dn = rel_sum(t, 8); check("mouse.wheel", u > 0 > dn, "up then down", (u, dn))
+        kb = Keyboard(); kb.short("Z"); time.sleep(0.5); t = time.time(); m.move(30, 30); time.sleep(0.8); check("pointer.released_is_silent", not host_events(t, "mouse"), "no motion sent while released", len(host_events(t, "mouse")))
+        shot("pointer-released"); m.move(200, 150); m.btn(); time.sleep(1); w = "ointer" in sh("dumpsys input | grep -i pointercapture"); t = time.time(); m.move(20, 0); m.move(20, 0); time.sleep(1); check("pointer.click_recaptures", rel_sum(t, 0) != 0, "motion resumes after click", rel_sum(t, 0)); kb.close(); m.close()
+    case(mouse)
+
+    def sensitivity():
+        out = {}
+        for s in (0.15, 1.0, 2.5):
+            end_stream(); set_prefs(trackpadSensitivity=s); launch(window="borderless"); m = Mouse(); time.sleep(1); t = time.time()
+            for _ in range(20): m.move(20, 0); m.delay(8)
+            time.sleep(1.5); out[s] = rel_sum(t, 0); m.close()
+        check("mouse.sensitivity_scales", out[0.15] < out[1.0] < out[2.5], "monotonic", out); end_stream(); set_prefs(trackpadSensitivity=1.0); launch(window="borderless")
+    case(sensitivity)
+
+    def trackpad():
+        p = Touchpad(); print(sh("dumpsys input | grep -A12 'Audit Touchpad' | head -30")); t = time.time(); p.swipe(1, 600, 0); x, y = rel_sum(t, 0), rel_sum(t, 1); check("trackpad.move", x > 0 and abs(y) <= abs(x) * 0.2, "moves right", (x, y))
+        t = time.time(); p.swipe(2, 0, 500); s = sum(e["value"] for e in host_events(t) if e["type"] == 2 and e["code"] in (8, 11)); mv = rel_sum(t, 0), rel_sum(t, 1)
+        check("trackpad.two_finger_scroll", s != 0, "scroll events", s); check("trackpad.scroll_no_cursor_drift", abs(mv[0]) + abs(mv[1]) <= 3, "no cursor motion while scrolling", mv)
+        end_stream(); set_prefs(naturalScroll=False); launch(window="borderless"); t = time.time(); p.swipe(2, 0, 500); s2 = sum(e["value"] for e in host_events(t) if e["type"] == 2 and e["code"] in (8, 11)); check("trackpad.natural_scroll_setting", s * s2 < 0, "direction flips", (s, s2)); p.close(); set_prefs(naturalScroll=True)
+    case(trackpad)
+
+    def pads():
+        end_stream(); launch(window="borderless"); t = time.time(); g = [Gamepad(i) for i in range(4)]; time.sleep(2)
+        for x in g: x.press("A")
+        time.sleep(1.5); devs = {e["dev"] + str(i) for i, e in enumerate(host_events(t)) if e["type"] == 1 and e["code"] == 304 and e["value"]}; added = [e["dev"] for e in host_events(t) if e["type"] == "ADDED"]
+        check("gamepad.four_at_once", len(devs) == 4, "4 A-presses on host", (len(devs), added)); g[0].close(); time.sleep(2); t = time.time(); g[1].press("B"); time.sleep(0.8); check("gamepad.hot_unplug", any(e.get("code") == 305 for e in host_events(t)), "others keep working", len(host_events(t)))
+        n = Gamepad(9); time.sleep(1); t = time.time(); n.press("X"); time.sleep(0.8); check("gamepad.hot_plug", bool(host_events(t)), "new pad works", len(host_events(t))); n.press("START", "SELECT"); time.sleep(1); shot("gamepad-island"); check("gamepad.start_select_opens_island", bool(find("^Disconnect$")), "Command Island", texts()[:6])
+        f0 = [x for x in dump() if x.a.get("focused") == "true"]; n.dpad(1, 0); n.dpad(1, 0); f1 = [x for x in dump() if x.a.get("focused") == "true"]; shot("gamepad-island-nav"); check("gamepad.can_navigate_island", str(f0) != str(f1), "D-pad moves focus in island", (f0, f1))
+        for x in g[1:] + [n]: x.close()
+    case(pads)
+
+    def meta():
+        """UiAutomation suppresses accessibility services, so checks here use adb and host events only."""
+        for svc in (False, True):
+            end_stream(); sh(f"settings put secure enabled_accessibility_services {SVC if svc else '\"\"'}; settings put secure accessibility_enabled {int(svc)}"); tag = "svc_on" if svc else "svc_off"
+            for mode in ("desktop", "gaming"):
+                for win in ("borderless", "windowed"):
+                    end_stream(); ui_stop(); launch(window=win, mode=mode); kb = Keyboard(); time.sleep(1); bound = "KeyboardAccessibilityService" in sh("dumpsys accessibility | grep -i -A3 'Bound services'")
+                    for name, ks in (("solo", ("LMETA",)), ("combo", ("LMETA", "E"))):
+                        t = time.time(); kb.chord(*ks); time.sleep(1.2); k = key_events(t); host = any(c in (125, 126) and v for c, v in k); still = in_stream() and "Launcher" not in focus() and PKG in focus()
+                        want = mode == "desktop"; shot(f"meta-{tag}-{mode}-{win}-{name}")
+                        check(f"meta.{tag}.{mode}.{win}.{name}", host == want and (still or not svc), f"to host={want}, stays in stream", f"host={host} focus_kept={still} bound={bound} {focus()[-90:]}"); sh("input keyevent 4") if not still else None
+                        if not still: sh(f"am start -n {PKG}/com.limelight.Game"); time.sleep(1.5)
+                    kb.close()
+        sh("settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0")
+    case(meta); crash_check("inputs")

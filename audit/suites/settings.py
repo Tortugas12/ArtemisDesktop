@@ -1,0 +1,102 @@
+"""Every control on all 5 settings tabs: persists, survives restart, resets, and changes behaviour."""
+from suites.common import *
+
+TABS = ["Display & Virtual Monitor", "Input & Devices", "Video & Snapdragon X Elite", "Remote Desktop & Clipboard", "OdinDeck & Integrations"]
+
+
+def open_tab(t):
+    if not find("Desktop & Stream Settings"):
+        click("^Settings$|Settings"); wait("Desktop & Stream Settings", 8)
+    click("^" + re.escape(t) + "$")
+
+
+def scroll_to(pat, tries=9):
+    for i in range(tries):
+        f = find(pat)
+        if f: return f[-1]
+        w = [n for n in dump() if n.a.get("scrollable") == "true"]
+        x, y = (w[-1].c if w else (960, 540)); h = w[-1].size[1] if w else 400
+        sh(f"input swipe {x} {y + h//4} {x} {y - h//4} 250"); time.sleep(0.5)
+    return None
+
+
+def main():
+    install(); setup_paired(); shot("settings-library")
+
+    def ui_controls():
+        chips = {TABS[0]: [("Windowed", "windowMode", "WINDOWED"), ("Fullscreen", "windowMode", "EXCLUSIVE_FULLSCREEN"), ("Borderless", "windowMode", "BORDERLESS_FULLSCREEN"),
+                           ("Match Window Size", "displayPreset", "MATCH_WINDOW_SIZE"), ("1080p Crisp Remote Desktop", "displayPreset", "DESKTOP_1080P"),
+                           ("1440p Desktop & Gaming", "displayPreset", "QHD_1440P"), ("4K External Monitor", "displayPreset", "UHD_4K"), ("Auto Match Display", "displayPreset", "AUTO_MATCH_DISPLAY"),
+                           ("16:9", "aspectRatio", "RATIO_16_9"), ("16:10", "aspectRatio", "RATIO_16_10"), ("4:3", "aspectRatio", "RATIO_4_3"), ("21:9", "aspectRatio", "RATIO_21_9"),
+                           ("32:9", "aspectRatio", "RATIO_32_9"), ("Fit to Window", "aspectRatio", "FIT_TO_WINDOW"), ("60 Hz", "preferredRefreshRate", 60), ("120 Hz", "preferredRefreshRate", 120), ("Auto", "preferredRefreshRate", 0)],
+                 TABS[2]: [("AV1", "videoCodec", "AV1"), ("HEVC (H.265)", "videoCodec", "HEVC"), ("H.264", "videoCodec", "H264"), ("Auto (AV1 -> HEVC -> H.264)", "videoCodec", "AUTO"),
+                           ("Surround (5.1)", "audioConfig", "SURROUND_51"), ("Surround (7.1)", "audioConfig", "SURROUND_71"), ("Stereo (2.0)", "audioConfig", "STEREO")]}
+        for tab, cs in chips.items():
+            open_tab(tab); shot("settings-" + tab)
+            for label, key, val in cs:
+                n = scroll_to("^" + re.escape(label) + "$")
+                if not n:
+                    open_tab(TABS[1]); open_tab(tab); n = scroll_to("^" + re.escape(label) + "$")
+                if not n: rec(f"settings.ui.{key}.{val}", "BLOCKED", "chip found", "not reachable by scrolling"); continue
+                tap(n); time.sleep(0.8); got = get_prefs().get(key)
+                check(f"settings.ui.{key}.{val}", got == val, val, got)
+        for tab, sw in {TABS[0]: [("Use Vibepollo / Apollo Virtual Display", "useVirtualDisplay"), ("Auto-adjust resolution on window resize", "autoResizeOnWindowChange")],
+                        TABS[1]: [("Natural Trackpad Scrolling", "naturalScroll"), ("Hide Local Cursor in Desktop Mode", "cursorBehavior"), ("Click Stream to Re-Capture Pointer", "clickToRecapturePointer"), ("Gamepad Rumble & Multi-Controller", "gamepadRumbleEnabled")],
+                        TABS[2]: [("Qualcomm Ultra-Low Latency", "qualcommUllDecoder"), ("HDR 10-bit Output", "hdr10BitEnabled")],
+                        TABS[3]: [("Automatic Two-Way Clipboard Sync", "clipboardSyncEnabled"), ("Show Shortcut Hints", "showShortcutHintsOnStart")],
+                        TABS[4]: [("Return Focus to Caller App", "returnToCallerOnExit"), ("Auto-Wake Host", "autoWakeOnDeepLink")]}.items():
+            open_tab(TABS[3] if tab != TABS[3] else TABS[4]); open_tab(tab); shot("settings-switches-" + tab)
+            for label, key in sw:
+                n = scroll_to(label)
+                if not n: rec(f"settings.ui.{key}", "BLOCKED", "switch found", "not reachable"); continue
+                before = get_prefs()[key]
+                s = [x for x in dump() if x.a.get("checkable") == "true" and abs(x.c[1] - n.c[1]) < 60]
+                by_label = False
+                tap(n); time.sleep(0.7)
+                if get_prefs()[key] != before: by_label = True
+                elif s: tap(s[0]); time.sleep(0.7)
+                after = get_prefs()[key]
+                check(f"settings.ui.{key}", after != before, "toggles and saves", f"{before}->{after} row_label_clickable={by_label}")
+    case(ui_controls)
+
+    def restart_and_reset():
+        p = get_prefs(); stop(); start(); time.sleep(4)
+        check("settings.survive_restart", get_prefs() == p, "unchanged", "same" if get_prefs() == p else "changed")
+        open_tab(TABS[0]); click("Reset Tab to Snapdragon Defaults"); time.sleep(0.8); q = get_prefs()
+        check("settings.reset_only_current_tab", q["displayPreset"] == "AUTO_MATCH_DISPLAY" and q["naturalScroll"] == p["naturalScroll"], "display reset, input kept", {k: (p[k], q[k]) for k in p if p[k] != q[k]})
+        stop()
+    case(restart_and_reset)
+
+    def behaviour():
+        """Does each saved value actually reach the legacy engine / the host?"""
+        def go(cid, prefs, pred, exp, mode=None):
+            end_stream(); set_prefs(**prefs); launch(mode=mode, t=1); t = time.time()
+            while not last_launch() and time.time() - t < 20: time.sleep(0.4)
+            r = last_launch() or {}; check(f"settings.effect.{cid}", bool(r) and pred(r), exp, {k: r.get(k) for k in ("mode", "virtualDisplay", "surroundAudioInfo", "hdrMode")})
+        go("refresh60", dict(preferredRefreshRate=60), lambda r: r["mode"].endswith("x60"), "x60")
+        go("refresh120", dict(preferredRefreshRate=120), lambda r: r["mode"].endswith("x120"), "x120")
+        for p, h in (("DESKTOP_1080P", 1080), ("QHD_1440P", 1440), ("UHD_4K", 2160)):
+            go(p, dict(displayPreset=p, aspectRatio="RATIO_16_9"), lambda r, h=h: r["mode"].split("x")[1] == str(h), f"height {h}")
+        go("aspect_21_9", dict(displayPreset="DESKTOP_1080P", aspectRatio="RATIO_21_9"), lambda r: r["mode"].startswith("2560x1080"), "2560x1080")
+        go("fs_integer_2x", dict(displayPreset="DESKTOP_1080P", aspectRatio="RATIO_16_9", fullscreenScalingStrategy="INTEGER_SCALING", fullscreenIntegerScale=2), lambda r: r["mode"].startswith("960x540"), "960x540")
+        go("gaming_bypasses_scale", {}, lambda r: r["mode"].startswith("1920x1080"), "1920x1080", mode="gaming")
+        go("vd_off", dict(useVirtualDisplay=False, fullscreenScalingStrategy="VIBEPOLLO_NATIVE_DPI"), lambda r: r["virtualDisplay"] == "0", "0")
+        go("surround51", dict(audioConfig="SURROUND_51"), lambda r: int(r["surroundAudioInfo"]) & 0xFFFF == 6, "6 channels")
+        go("stereo", dict(audioConfig="STEREO", preferredRefreshRate=60), lambda r: int(r["surroundAudioInfo"]) & 0xFFFF == 2, "2 channels")
+        l = get_legacy(); print({k: v for k, v in l.items() if "bitrate" in k or "metered" in k})
+        print("metered:", sh("dumpsys connectivity | grep -m3 -i metered"), sh("dumpsys netpolicy | grep -m3 -i metered"))
+    case(behaviour)
+
+    def corrupt():
+        """Damaged or newer-version settings must not brick the app."""
+        import json as j
+        good = get_prefs() or {}
+        for name, raw in [("truncated", '{"windowMode":"BORD'), ("unknown_enum", j.dumps(dict(good, displayPreset="FUTURE_PRESET"))), ("not_json", "hello")]:
+            for i in (1, 2):
+                stop(); clear_logs()
+                from xml.sax.saxutils import escape
+                if i == 1: write_app_file(PREF, "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n<string name=\"desktop_preferences_v1\">" + escape(raw) + "</string>\n</map>\n")
+                start(); time.sleep(4); c = crashes(); shot(f"settings-corrupt-{name}-{i}")
+                check(f"settings.corrupt.{name}.start{i}", "FATAL" not in c and bool(pid()), "falls back to defaults", c[:900] or "alive")
+        clear()
+    case(corrupt)

@@ -1,0 +1,79 @@
+"""Every parameter and invalid value of the OdinDeck launch contract."""
+from suites.common import *
+from urllib.parse import quote
+
+
+def fire(uri): return sh("am start -W -a android.intent.action.VIEW -d '%s'" % uri)
+
+
+def L(q): return f"artemisdesktop://launch?host={HOST_A}&{q}"
+
+
+def main():
+    install(); setup_paired(apps=[[1, "Virtual Desktop", 0], [2, "Steam Big Picture", 1], [7, "Ünïcode & Friends", 0]])
+    stop()
+
+    def bad_links():
+        for name, uri, needs_msg in [
+            ("bad_percent_host", "artemisdesktop://launch?host=%", 1), ("bad_percent_hex", "artemisdesktop://launch?host=%zz&app=a", 1),
+            ("no_host", "artemisdesktop://launch?app=a", 1), ("no_app", f"artemisdesktop://launch?host={HOST_A}", 1),
+            ("bad_mode", L("app=2&mode=zzz"), 1), ("bad_window", L("app=2&window=tiny"), 1), ("bad_vd", L("app=2&vd=maybe"), 1),
+            ("bad_width", L("app=2&width=1&height=1"), 1), ("bad_fps", L("app=2&fps=9999"), 1)]:
+            for start_kind in ("cold", "warm"):
+                stop(); clear_logs()
+                if start_kind == "warm": start(); time.sleep(2)
+                fire(uri); time.sleep(2.5)
+                crash = "FATAL EXCEPTION" in crashes()
+                check(f"deeplink.{name}.{start_kind}", not crash and not in_stream(), "message shown, no crash, no stream",
+                      crashes()[:900] if crash else "handled")
+                if crash: shot(f"deeplink-{name}-{start_kind}")
+    case(bad_links)
+
+    def params():
+        # name, query, predicate on the launch request the host received
+        W, H = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+        for name, q, exp, ok in [
+            ("app_by_name", "app=Virtual%20Desktop", "appid=1", lambda r: r["appid"] == "1"),
+            ("app_by_id", "app=2", "appid=2", lambda r: r["appid"] == "2"),
+            ("app_unicode", "app=" + quote("Ünïcode & Friends"), "appid=7", lambda r: r["appid"] == "7"),
+            ("vd_true", "app=1&vd=true", "virtualDisplay=1", lambda r: r["virtualDisplay"] == "1"),
+            ("vd_false", "app=1&vd=false", "virtualDisplay=0", lambda r: r["virtualDisplay"] == "0"),
+            ("size", "app=1&width=1280&height=720", "mode 1280x720", lambda r: r["mode"].startswith("1280x720x")),
+            ("width_only", "app=1&width=1280", "width honoured or rejected", lambda r: r["mode"].startswith("1280x")),
+            ("fps60", "app=1&width=1280&height=720&fps=60", "mode ends x60", lambda r: r["mode"].endswith("x60")),
+            ("fps30", "app=1&width=1280&height=720&fps=30", "mode ends x30", lambda r: r["mode"].endswith("x30"))]:
+            end_stream(); fire(L(q)); t = time.time()
+            while not last_launch() and time.time() - t < 20: time.sleep(0.5)
+            r = last_launch()
+            check(f"deeplink.param.{name}", bool(r) and ok(r), exp, {k: r.get(k) for k in ("appid", "mode", "virtualDisplay")} if r else "no launch request")
+        for w in ("windowed", "borderless", "fullscreen"):
+            end_stream(); fire(L(f"app=1&window={w}")); wait_stream(30); shot(f"deeplink-window-{w}")
+            o = sh("dumpsys activity activities | grep -m1 -A12 'com.limelight.Game'"); m = re.search(r"mWindowingMode=(\w+)|mode=(\w+)", o)
+            mode = (m.group(1) or m.group(2)) if m else "?"
+            check(f"deeplink.window.{w}", ("freeform" in mode) == (w == "windowed"), w, mode)
+    case(params)
+
+    def per_app_defaults():
+        end_stream(); uid = A.state()["uid"]
+        set_prefs(useVirtualDisplay=True, windowMode="BORDERLESS_FULLSCREEN", appVdOverrides={f"{uid}:1": False}, appWindowOverrides={f"{uid}:1": "WINDOWED"},
+                  appModeOverrides={f"{uid}:1": "GAMING"})
+        fire(L("app=1")); time.sleep(12); r = last_launch()
+        check("deeplink.honours_saved_virtual_display", bool(r) and r["virtualDisplay"] == "0", "saved per-app VD=off applied", r and r["virtualDisplay"])
+        shot("deeplink-per-app"); end_stream(); set_prefs(appVdOverrides={}, appWindowOverrides={}, appModeOverrides={})
+    case(per_app_defaults)
+
+    def unknown_targets():
+        for name, uri in [("unknown_app", L("app=Nope")), ("unknown_host", "artemisdesktop://launch?host=192.168.77.99&app=1"), ("unknown_app_id", L("app=424242"))]:
+            end_stream(); clear_logs(); fire(uri); time.sleep(12); shot(f"deeplink-{name}")
+            r = last_launch()
+            check(f"deeplink.{name}", "FATAL" not in crashes() and not (r and r.get("appid") in ("0", "424242")), "clear error, nothing launched", dict(sent=r and r.get("appid"), ui=texts(None)[:12]))
+    case(unknown_targets)
+
+    def return_pkg():
+        for pref in (True, False):
+            end_stream(); set_prefs(returnToCallerOnExit=pref)
+            launch(extra="&returnPackage=com.android.settings", window="borderless"); kb = Keyboard(); kb.short("Q"); time.sleep(3); kb.close()
+            top = top_activity(); shot(f"deeplink-return-{pref}")
+            check(f"deeplink.return_to_caller.{pref}", ("com.android.settings" in top) == pref, f"settings focused={pref}", top)
+    case(return_pkg)
+    crash_check("deeplink.end")

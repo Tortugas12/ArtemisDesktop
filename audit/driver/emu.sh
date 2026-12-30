@@ -5,13 +5,17 @@ OUT=${OUT:-/tmp/audit-out}; mkdir -p "$OUT"
 IMAGES=${IMAGES:-"system-images;android-37.0;android-desktop;x86_64 system-images;android-36;google_apis;x86_64"}
 export ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-$HOME/.android/avd}; mkdir -p "$ANDROID_AVD_HOME"
 T=$ANDROID_HOME/cmdline-tools/latest/bin
+export PATH=$PATH:$ANDROID_HOME/platform-tools
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sleep 1; ls -l /dev/kvm
 yes | $T/sdkmanager --licenses >/dev/null 2>&1
+$T/sdkmanager --install "cmdline-tools;latest" >"$OUT/sdk0.log" 2>&1
+[ -d $ANDROID_HOME/cmdline-tools/latest-2 ] && T=$ANDROID_HOME/cmdline-tools/latest-2/bin
 $T/sdkmanager --install emulator platform-tools >"$OUT/sdk.log" 2>&1
+command -v adb >/dev/null || { echo "no adb"; exit 2; }
 for IMG in $IMAGES; do
   echo "== trying $IMG"
-  $T/sdkmanager --install "$IMG" >>"$OUT/sdk.log" 2>&1 || { tail -5 "$OUT/sdk.log"; continue; }
+  $T/sdkmanager --channel=2 --install "$IMG" >>"$OUT/sdk.log" 2>&1 || { tail -c 600 "$OUT/sdk.log"; continue; }
   $T/avdmanager delete avd -n audit >/dev/null 2>&1
   $T/avdmanager list device -c > "$OUT/devices.txt" 2>/dev/null
   DEV=$(grep -m1 -E '^desktop_medium' "$OUT/devices.txt" || echo pixel_tablet)

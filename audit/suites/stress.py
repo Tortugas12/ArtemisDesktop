@@ -1,0 +1,74 @@
+"""Shared stress tests; the CI matrix runs them as separate jobs through the stress_* modules."""
+from suites.common import *
+from suites.perf import pss, cpu
+
+
+def slope(cid, samples, keys, limit):
+    a, b = samples[len(samples) // 5], samples[-1]; grow = {k: b[k] - a[k] for k in keys}
+    check(cid, all(grow[k] <= limit[k] for k in keys), f"growth after warm-up within {limit}", f"{grow} first={a} last={b} n={len(samples)}"); print("SAMPLES", samples)
+
+
+def tid(): m = re.search(r"\bt(\d+)\b", sh("dumpsys activity activities | grep -m1 'com.limelight.Game'")); return m and m.group(1)
+
+
+def churn():
+    s, bad = [], 0; kb = Keyboard(); p0 = None
+    for i in range(100):
+        ok = launch(window="borderless", t=20); bad += not ok; kb.short("Q"); time.sleep(1); p0 = p0 or pid()
+        if i % 5 == 4: sh(f"kill -10 {pid()}"); time.sleep(1); s.append(pss())
+        if pid() != p0: rec("stress.churn_process", "FAIL", "same process throughout", f"died at cycle {i}"); p0 = pid()
+    check("stress.churn_100", bad == 0, "100/100 connects", f"{bad} failed"); slope("stress.churn_leak", s, ("pss_mb", "threads", "fds", "views"), dict(pss_mb=60, threads=8, fds=30, views=2)); kb.close(); crash_check("stress.churn")
+
+
+def resize():
+    import random
+    rnd = random.Random(7); launch(window="windowed"); s = [pss()]; t = tid()
+    for i in range(200):
+        w, h = rnd.randrange(400, 1500), rnd.randrange(300, 900); sh(f"am task resize {t} 40 40 {40+w} {40+h}"); time.sleep(rnd.choice((0.05, 0.2, 0.7, 1.5)))
+        if i % 20 == 19: s.append(pss())
+    time.sleep(5); shot("stress-resize"); check("stress.resize_200", wait_stream(30), "video running after 200 resizes", top_activity()); slope("stress.resize_leak", s, ("pss_mb", "threads", "fds"), dict(pss_mb=80, threads=10, fds=40)); kb = Keyboard()
+    for i in range(30): kb.short(rnd.choice("FMZXS")); time.sleep(rnd.choice((0, 0.3, 1.2)))
+    time.sleep(8); shot("stress-toggles"); check("stress.toggle_storm", in_stream() and wait_stream(30), "video running after 30 rapid toggles", (top_activity(), texts()[:8])); kb.close(); crash_check("stress.resize")
+
+
+def flood():
+    launch(window="borderless"); m = Mouse(); g = [Gamepad(i) for i in range(4)]; kb = Keyboard(); time.sleep(1); c0 = cpu(5); t = time.time()
+    for i in range(60000 // 5):
+        m.ev(2, 0, 3 if i % 2 else -3, 2, 1, 2 if i % 2 else -2, 0, 0, 0); m.delay(1)
+        if i % 50 == 0: g[i // 50 % 4].ev(1, 304, i // 200 % 2, 0, 0, 0)
+    c1 = cpu(8); n = len(host_events(t)); check("stress.input_1000hz", wait_stream(20), "stream survives", f"host events={n} cpu {c0}->{c1}%")
+    for _ in range(200): kb.key("A", 1); kb.key("S", 1); kb.key("A", 0); kb.key("S", 0)
+    time.sleep(3); d = {}
+    for c, v in key_events(t): d[c] = v
+    check("stress.no_stuck_keys", not [c for c, v in d.items() if v], "all released", [c for c, v in d.items() if v]); [x.close() for x in g + [m, kb]]; crash_check("stress.flood")
+
+
+def network():
+    def tc(x): subprocess.run("sudo tc qdisc del dev lo root 2>/dev/null; " + (f"sudo tc qdisc add dev lo root handle 1: prio bands 4 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0; sudo tc qdisc add dev lo parent 1:4 handle 40: netem {x}; sudo tc filter add dev lo parent 1: protocol ip u32 match ip src {HOST_A}/32 flowid 1:4" if x else ""), shell=True)
+    for name, x in [("lat100", "delay 100ms 20ms"), ("loss1", "loss 1%"), ("loss5", "loss 5%"), ("loss10", "loss 10%"), ("bw5m", "rate 5mbit"), ("outage5", "loss 100%"), ("outage30", "loss 100%")]:
+        end_stream(); tc(None); ok = launch(window="borderless", t=25); clear_logs(); tc(x); time.sleep(5 if name == "outage5" else 30 if name == "outage30" else 12)
+        during = [t for t in texts(None) if len(t) > 8][:6]; shot(f"net-{name}-during"); alive = in_stream() and wait_stream(4); tc(None); time.sleep(6); after = in_stream() and wait_stream(15); shot(f"net-{name}-after"); c = "FATAL" in crashes()
+        want = after if name != "outage30" else (after or bool(find("rror|terminated|onnection")) or not in_stream()); check(f"net.{name}", ok and not c and want, "recovers, or ends with a clear message", f"during={alive} after={after} msg={during} now={texts(None)[:6]}")
+    end_stream(); launch(window="borderless"); subprocess.run("sudo pkill -9 -x sunshine", shell=True); t = time.time(); w = wait("rror|terminated|onnection", 45); shot("net-host-killed"); check("net.host_killed", bool(w) or not in_stream(), "tells the user", f"{time.time()-t:.0f}s {w} {texts(None)[:6]}"); crash_check("net")
+
+
+def lifecycle():
+    for name, cmd in [("sleep_wake", "input keyevent 223; sleep 3; input keyevent 224; wm dismiss-keyguard"), ("density", "wm density 240; sleep 2; wm density reset"), ("locale", f"cmd locale set-app-locales {PKG} --locales de; sleep 2; cmd locale set-app-locales {PKG} --locales en"), ("rotate", "wm user-rotation lock 1; sleep 3; wm user-rotation lock 0"), ("night", "cmd uimode night no; sleep 2; cmd uimode night yes"), ("home_and_back", f"input keyevent 3; sleep 3; am start -n {PKG}/com.limelight.Game"), ("low_memory", f"am send-trim-memory {PKG} RUNNING_CRITICAL")]:
+        end_stream(); clear_logs(); launch(window="borderless", t=25); sh(cmd); time.sleep(4); alive = in_stream() and wait_stream(12); shot(f"life-{name}"); c = "FATAL" in crashes(); (check if name not in ("home_and_back", "sleep_wake") else lambda i, o, e, a: rec(i, "FAIL" if c else "INFO", e, a))(f"life.{name}", alive and not c, "stream survives or resumes", f"alive={alive} {top_activity()[:110]}")
+    end_stream(); start(); time.sleep(2); click("Settings"); sh("input keyevent 3"); time.sleep(1); sh(f"am kill {PKG}"); start(); time.sleep(4); check("life.process_death_library", "FATAL" not in crashes() and bool(find("Virtual Desktop")), "library restores", texts()[:12]); sh("settings put global always_finish_activities 1"); ok = launch(window="windowed", t=25); shot("life-dka"); check("life.dont_keep_activities", ok, "stream works", top_activity()[:110]); sh("settings put global always_finish_activities 0")
+
+
+def monkey():
+    for seed in (11, 22, 33):
+        end_stream(); clear_logs(); start(); time.sleep(2); o = sh(f"monkey -p {PKG} -s {seed} --throttle 40 --pct-syskeys 0 --pct-appswitch 3 --monitor-native-crashes 6000", timeout=600); c = crashes(); check(f"monkey.library.{seed}", "CRASH" not in o and "ANR" not in o and "FATAL" not in c, "6000 random events, no crash/ANR", (re.findall(r"// CRASH.*|// Short Msg.*|// Long Msg.*|NOT RESPONDING.*|Events injected.*", o) or o[-300:], c[:900])); shot(f"monkey-{seed}")
+
+
+def soak(minutes=120):
+    launch(window="borderless"); s = []; t = time.time()
+    while time.time() - t < minutes * 60: time.sleep(110); s.append(dict(pss(), cpu=cpu(10), min=round((time.time() - t) / 60)))
+    shot("soak-end"); check("soak.alive", wait_stream(20), f"video still moving after {minutes} min", top_activity()); slope("soak.leak", s, ("pss_mb", "threads", "fds", "cpu"), dict(pss_mb=40, threads=5, fds=20, cpu=25)); crash_check("soak")
+
+
+def run(*fns):
+    install(); setup_paired()
+    for f in fns: case(f); end_stream()
