@@ -1,0 +1,6 @@
+# False positives, checked by hand: translated keyboard shortcut labels (Ctrl+Alt+Shift+F12).
+9f29592807c5bf63b06a965d2f2f27fd21c07235:app/src/main/res/values-ru/strings.xml:generic-api-key:364
+7a675681f655cf327715a85c1ad26fa6890a9057:app/src/main/res/values-vi/strings.xml:generic-api-key:379
+183325eb7fcff331c383c1883ab7fe9d4d5cf864:app/src/main/res/values-fr/strings.xml:generic-api-key:369
+54f22817e9535e962c9ae608b0361f80f010622f:app/src/main/res/values-zh-rCN/strings.xml:generic-api-key:429
+d4a996617b9f6d0af91f26c88432ed385c581445:app/src/main/res/values/strings.xml:generic-api-key:362
