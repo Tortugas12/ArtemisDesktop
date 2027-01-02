@@ -46,7 +46,6 @@ app/.externalNativeBuild/
 .cxx/
 
 # agent files
-AGENTS.md
 *-antigravity-plan.md
 *.jks
 *.keystore
@@ -56,3 +55,7 @@ keystore.properties
 *_modifications_rev_*.md
 .kotlin/
 gradle/gradle-daemon-jvm.properties
+
+# Python caches and emulator audit output
+__pycache__/
+test_artifacts/

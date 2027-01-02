@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      # Release when VERSION has no tag yet. The push that first adds VERSION releases nothing.
+      - name: Is this version new?
+        id: version
+        run: |
+          tag="v$(tr -d '[:space:]' < VERSION)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          new=true
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then new=false; fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && ! git cat-file -e HEAD^1:VERSION 2>/dev/null; then new=false; fi
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6
+        if: steps.version.outputs.new == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.version.outputs.new == 'true'
+
+      - uses: android-actions/setup-android@v4
+        if: steps.version.outputs.new == 'true'
+        with:
+          packages: platforms;android-36 build-tools;35.0.0 ndk;27.1.12297006
+
+      - name: Run all checks
+        if: steps.version.outputs.new == 'true'
+        run: bash scripts/check.sh
+
+      - name: Build signed release
+        if: steps.version.outputs.new == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::warning::No signing secrets, so no signed build."; exit 0; fi
+          store="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$store"' EXIT
+          echo "$KEYSTORE_B64" | base64 --decode > "$store"
+          version="$(tr -d '[:space:]' < VERSION)"
+          code=$(awk -F. '{print $1*10000+$2*100+$3}' <<< "$version")
+          ./gradlew :app:assembleNonRoot_gameRelease --no-daemon \
+            -PARTEMIS_DESKTOP_VERSION_NAME="$version" -PARTEMIS_DESKTOP_VERSION_CODE="$code" \
+            -Pandroid.injected.signing.store.file="$store" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+      - name: Tag and publish the release
+        if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          files=(app/build/outputs/apk/nonRoot_game/release/*.apk)
+          gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
