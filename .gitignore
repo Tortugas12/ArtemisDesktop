@@ -46,7 +46,6 @@ app/.externalNativeBuild/
 .cxx/
 
 # agent files
-AGENTS.md
 *-antigravity-plan.md
 *.jks
 *.keystore
